@@ -1,9 +1,8 @@
-"""Finding the pieces this tool composes, without anyone hardcoding a path.
+"""Finding the pieces this tool composes, without hardcoding a path.
 
-`acxmodel` lives in `docs/tools/` rather than beside `modding_tools/`, and the
-recompilation repo may sit next to this checkout or one level up.  Both get
-searched for, once, and the answer is cached -- an import that works only when
-the cwd happens to be right is the kind of thing that wastes an afternoon.
+`acxmodel` ships inside this checkout.  It is also searched for beside it, so a
+tree that still keeps it in `docs/tools/` keeps working, and the recompilation
+repo may sit next to this checkout or one level up.  The answer is cached.
 """
 
 from __future__ import annotations
@@ -33,15 +32,21 @@ def _candidates() -> list[Path]:
 
 @lru_cache(maxsize=1)
 def find_acxmodel() -> Path:
-    """The directory to put on `sys.path` so `import acxmodel` works."""
+    """The directory to put on `sys.path` so `import acxmodel` works.
+
+    The copy in this checkout wins, so a tree that also has an older one under
+    `docs/tools/` does not shadow it."""
+    if (TOOLS / "acxmodel" / "__init__.py").is_file():
+        return TOOLS
     for base in _candidates():
         for rel in ("docs/tools", "tools"):
             p = base / rel
             if (p / "acxmodel" / "__init__.py").is_file():
                 return p
     raise LayoutError(
-        "cannot find the acxmodel package. It ships as docs/tools/acxmodel; "
-        "this looked in " + ", ".join(str(b) for b in _candidates()))
+        "cannot find the acxmodel package; it ships in this repository. "
+        "Looked beside this file and in " +
+        ", ".join(str(b) for b in _candidates()))
 
 
 def ensure_acxmodel() -> None:

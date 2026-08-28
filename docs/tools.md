@@ -79,7 +79,24 @@ python acxplane.py surfaces <game> 2 --pitch 100
 python acxplane.py newslot  <game> --name XFA-27 --out <game>/mods
 python acxplane.py probe    <game> --out probe.lua
 python acxplane.py fields   <game>
+python acxplane.py export   <game> 2 --out art/
+python acxplane.py export   <game> 2 --lod P --format gltf --out art/
 ```
+
+`export` writes an aircraft's art back out as glTF, one file per level of
+detail, named for the record each came from:
+
+```
+6 level(s) of detail written
+  FIG02P.glb        13 bones    1016 tri   18 mounts  4 clip(s)
+  FIG02H.glb        28 bones    1580 tri    0 mounts  4 clip(s)
+  FIG02K.glb         1 bones     982 tri    0 mounts  4 clip(s)
+```
+
+Separate files rather than one, because the levels do not share a skeleton —
+`FIG02P` has 13 bones and `FIG02K` has one — so each file imports back on its
+own where a merged one could not. The Art tab has the same thing behind
+`every level of detail, one file each`.
 
 The GUI needs PySide6 and PyOpenGL; nothing else here does. `--selftest` runs
 40 checks without a display, `--deep` adds two that build the window offscreen.
@@ -136,3 +153,22 @@ importable.
 | `acx_mes` | `.MES` banks, `.TTL` fonts, width measurement, glyph folding |
 | `acx_plane` | project model, build, OpenGL viewport, Lua emitter |
 | `acx_sdk` | the symbol database and its IDA exporter |
+| `acxmodel` | `.PMD` `.PDW` `.ANM` `.MPD` `.PRM`, the archive, glTF in and out |
+
+`acxmodel` is the library everything to do with art goes through, and it ships
+here rather than being borrowed from the recompilation repo. It also has its
+own command line and selftest:
+
+```
+python -m acxmodel --help
+python -m acxmodel selftest <game>
+```
+
+Three more tools come with it:
+
+| | |
+|---|---|
+| `acxmods.py` | install and remove `.acxm` mods in an extracted tree |
+| `acxreindex.py` | rewrite the archive index so records can change size |
+| `acxmodelview.py` | a standalone model viewer |
+| `io_scene_acx/` | a Blender add-on for the same formats |

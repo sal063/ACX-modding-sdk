@@ -667,6 +667,27 @@ def selftest(game, deep: bool = False) -> int:
                  all(exported) and len(exported) == 2,
                  ".glb and .gltf")
 
+            # Every level, and each one has to reimport on its own -- they do
+            # not share a skeleton, so a merged file could not.
+            from acx_plane import artexport
+            edir = Path(td) / "lods"
+            edone, efailed = artexport.export_all(ar, 2, edir)
+            want = set(scene.available_lods(ar, 2))
+            got = {d["lod"] for d in edone}
+            back = 0
+            for d in edone:
+                try:
+                    _mm, _tt, _ii = gltf_import.load(
+                        d["path"],
+                        pmd_mod.parse(ar.get(f"FIG02{d['lod']}.PMD"), "x"),
+                        fit=True)
+                    back += 1 if _mm else 0
+                except Exception:                              # noqa: BLE001
+                    pass
+            gate("every level of detail exports, and each imports back",
+                 got == want and not efailed and back == len(edone),
+                 f"{len(edone)} file(s): {' '.join(sorted(got))}")
+
             # An import with animations but no skin used to lose every one of
             # them without a word, which reads as the importer ignoring the
             # file. The donor's bones stand in when the node names match.
@@ -848,10 +869,30 @@ def _scan(t, payload, position):
             return -1
 
 
+
+def cmd_export(a) -> int:
+    """An aircraft's art back out as glTF, one file per level of detail."""
+    from acx_plane import artexport
+    from acx_plane.paths import ensure_acxmodel
+    ensure_acxmodel()
+    from acxmodel import Archive
+    ar = Archive(_game(a), stock=True)
+    ext = "." + a.format
+    try:
+        done, failed = artexport.export_all(
+            ar, a.row, a.out, a.colour, ext,
+            lods=[a.lod.upper()] if a.lod else None)
+    except artexport.ExportError as e:
+        print("error:", e, file=sys.stderr)
+        return 1
+    print(chr(10).join(artexport.summary(done, failed)))
+    return 1 if failed and not done else 0
+
+
 # ---------------------------------------------------------------------------
 
 COMMANDS = ("gui", "show", "envelope", "loadout", "surfaces", "newslot",
-            "probe", "fields")
+            "probe", "fields", "export")
 
 
 def main(argv=None) -> int:
@@ -932,6 +973,15 @@ def main(argv=None) -> int:
     p = sub.add_parser("fields")
     p.add_argument("game", nargs="?")
     p.set_defaults(fn=cmd_fields)
+
+    p = sub.add_parser("export")
+    p.add_argument("game", nargs="?")
+    p.add_argument("row", type=int)
+    p.add_argument("--out", default=".", help="directory to write into")
+    p.add_argument("--lod", help="one level of detail; default is all of them")
+    p.add_argument("--colour", type=int, default=0)
+    p.add_argument("--format", default="glb", choices=("glb", "gltf"))
+    p.set_defaults(fn=cmd_export)
 
     a = ap.parse_args(argv)
     if getattr(a, "selftest", False):

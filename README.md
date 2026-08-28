@@ -30,11 +30,16 @@ Then whichever applies:
 
 ## Requirements
 
-* Python 3.10 or later
+* Python 3.10 or later, and numpy
 * the game extracted from your own disc (`tools/isoextract.py` then
   `tools/cdiextract.py` in the recompilation repo)
 * a build of `pspreco-sdl3.exe`
 * PySide6 and PyOpenGL, for the aircraft workbench only
+
+Everything else ships here. `acxmodel` — the model, texture, animation and
+archive library the art pipeline is built on — is part of this repository, so a
+clone needs nothing from the recompilation repo except the extracted game and
+the executable.
 
 ## Five minutes
 

@@ -835,6 +835,13 @@ class Window(QtWidgets.QMainWindow):
         b = QtWidgets.QPushButton("export this aircraft as glTF...")
         b.clicked.connect(self._export_gltf)
         row.addWidget(b)
+        self.export_all_lods = QtWidgets.QCheckBox(
+            "every level of detail, one file each")
+        self.export_all_lods.setToolTip(
+            "The levels do not share a skeleton -- P has 13 bones and K has "
+            "one -- so they are written as separate files, named for the "
+            "record each came from. Each one imports back on its own.")
+        row.addWidget(self.export_all_lods)
         row.addStretch(1)
         gl.addLayout(row)
         lay.addWidget(g)
@@ -944,18 +951,28 @@ class Window(QtWidgets.QMainWindow):
             "glTF binary (*.glb);;glTF + .bin (*.gltf)")
         if not path:
             return
-        from acxmodel.export import gltf as gltf_out
-        writer = (gltf_out.write_gltf if path.lower().endswith(".gltf")
-                  else gltf_out.write_glb)
+        from acx_plane import artexport
+        ar = self._preview_archive()
         try:
-            writer(self.craft.model, path)
+            if self.export_all_lods.isChecked():
+                ext = ".gltf" if path.lower().endswith(".gltf") else ".glb"
+                done, failed = artexport.export_all(
+                    ar, row, Path(path).parent, self.colour, ext)
+                self.status.setText(
+                    f"wrote {len(done)} level(s) of detail to "
+                    f"{Path(path).parent}"
+                    + (f"  ({len(failed)} failed)" if failed else ""))
+                for line in artexport.summary(done, failed):
+                    print(line)
+                return
+            info = artexport.export_one(ar, row, self.lod, path, self.colour)
         except Exception as e:                                  # noqa: BLE001
             self.status.setText(f"export failed: {e}")
             return
-        m = self.craft.model
         self.status.setText(
-            f"wrote {path}  --  {m.triangle_count()} triangles, "
-            f"{len(m.bones)} bones, {len(m.clips)} clip(s)")
+            f"wrote {path}  --  {info['triangles']} triangles, "
+            f"{info['bones']} bones, {info['sockets']} mount points, "
+            f"{info['clips']} clip(s)")
 
     def _export_skin(self) -> None:
         if self.craft is None or self.craft.model.texture is None:
