@@ -85,18 +85,30 @@ def build(slots) -> bytes:
     return bytes(out)
 
 
-def remap(data: bytes, old_names, new_names) -> tuple[bytes, list[str]]:
+def remap(data: bytes, old_names, new_names,
+          mapping: dict | None = None) -> tuple[bytes, list[str]]:
     """Point every slot at the same *named* node in a new node order.
 
     `old_names` is the node order the table was authored against and
-    `new_names` the one it is going to. Returns the rewritten bytes and the
-    names that were dropped because the new skeleton has no such node.
+    `new_names` the one it is going to. `mapping` is an explicit
+    `{old name: new name}` for a rig whose bones are named differently
+    altogether, which is the case name matching cannot solve on its own.
+
+    Returns the rewritten bytes and the names that were dropped because the new
+    skeleton has nothing that answers to them.
     """
     if data[:4] != b".MPD":
         raise BuildError(f"not an MPD ({data[:4]!r})")
     where = {}
     for i, n in enumerate(new_names):
         where.setdefault((n or "").upper(), i)
+    # Second chance for a node the import could not align, and for an explicit
+    # mapping the author supplied. Exact spelling still wins.
+    from . import names as _names
+    loose = {}
+    for i, n in enumerate(new_names):
+        loose.setdefault(_names.normalise(n), i)
+    forced = {(k or "").upper(): v for k, v in (mapping or {}).items()}
 
     out = bytearray(data)
     count = struct.unpack_from("<I", data, 4)[0]
@@ -109,7 +121,15 @@ def remap(data: bytes, old_names, new_names) -> tuple[bytes, list[str]]:
         for k in range(min(out[o], mpd_mod.MAX_NODES)):
             old = out[o + 1 + k]
             name = old_names[old] if old < len(old_names) else None
-            new = where.get((name or "").upper()) if name else None
+            new = None
+            if name:
+                key = name.upper()
+                if key in forced:
+                    new = where.get((forced[key] or "").upper())
+                if new is None:
+                    new = where.get(key)
+                if new is None:
+                    new = loose.get(_names.normalise(name))
             if new is None:
                 lost.append(name or f"node{old}")
             else:

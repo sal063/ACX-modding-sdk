@@ -612,19 +612,47 @@ def plan(archive, fig: int, imported=None, edits: Edits | None = None, *,
                 mixer_old = apply_renames([n.name for n in old.nodes], renames)
 
     # -- the control-surface mixer, which indexes the primary clip's nodes.
-    # Only once that clip's node table has actually been rewritten: while the
-    # old clip is still in place the old ids are the correct ones.
-    if primary_anm_rewritten and mixer_old != primary_new_names:
+    #
+    # It has to be reconsidered whenever the bones it addresses have moved,
+    # which is not the same question as whether the clips were rewritten in
+    # this pass: a transplant can change the skeleton and leave the clips
+    # alone, and the mixer waiting on the target names bones that model never
+    # had. So when the clip rewrite did not settle the old node order, take it
+    # from the record the mixer was authored against.
+    if not primary_anm_rewritten and primary_new_names:
+        pe = archive.find(f"FIG{fig:02d}{primary}00.ANM")
+        if pe is not None:
+            try:
+                mixer_old = [n.name
+                             for n in anm_mod.parse(archive.read(pe), pe.name).nodes]
+            except ValueError:
+                mixer_old = []
+
+    if mixer_old and mixer_old != primary_new_names:
         e = archive.find(f"FIG{fig:02d}.MPD")
         if e is not None:
-            data = archive.read(e)
+            # A model that brought its own mixer uses that instead of this
+            # aircraft's. Its rules name the bones the model actually has,
+            # where this aircraft's name bones it may never have had.
+            on_disc = archive.read(e)
+            carried = info.get("mpd")
+            if carried:
+                data = carried
+                mixer_old = list(info.get("mpd_nodes") or mixer_old)
+            else:
+                data = on_disc
             try:
                 blob, lost = build_mpd.remap(data, mixer_old,
                                              primary_new_names)
             except build_mpd.BuildError as ex:
                 raise PlanError(f"FIG{fig:02d}.MPD: {ex}") from None
-            if blob != data:
-                p.add_all(archive, e.name, blob, "node ids remapped")
+            # Against what the game currently has, not against what went in:
+            # a carried mixer that needs no remapping still has to replace the
+            # one waiting there, which was authored for another aircraft.
+            if blob != on_disc:
+                p.add_all(archive, e.name, blob,
+                          "carried with the model" if carried
+                          else "node ids remapped")
             if lost:
                 p.warnings.append(
                     f"FIG{fig:02d}.MPD: {len(lost)} control-surface rule(s) "

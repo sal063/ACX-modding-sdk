@@ -183,6 +183,9 @@ class Model:
         self.envmaps: dict[int, pdw_mod.Pdw] = {}
         self.clips: list[Clip] = []
         self.blend: mpd_mod.Mpd | None = None    # the .MPD control-surface table
+        #: The bytes it was parsed from, so an exporter can carry the mixer
+        #: with the model rather than leaving it behind.
+        self.blend_raw: bytes | None = None
 
     @property
     def radius(self) -> float:
@@ -399,10 +402,10 @@ def load_aircraft(archive, index: int, lod: str | None = None, colour: int = 0,
     # `Anim_BlendEval` with the control inputs. It drives the same bones the
     # clips do, so it belongs with the model rather than beside it.
     try:
-        model.blend = mpd_mod.parse(archive.get(f"FIG{index:02d}.MPD"),
-                                    f"FIG{index:02d}.MPD")
+        model.blend_raw = archive.get(f"FIG{index:02d}.MPD")
+        model.blend = mpd_mod.parse(model.blend_raw, f"FIG{index:02d}.MPD")
     except (KeyError, ValueError):
-        model.blend = None
+        model.blend = model.blend_raw = None
 
     short, long = prm.aircraft_names(archive, lang).get(index, ("", ""))
     return Aircraft(index, lod, colour, model, short, long)

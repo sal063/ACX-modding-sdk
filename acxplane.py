@@ -724,6 +724,41 @@ def selftest(game, deep: bool = False) -> int:
                  f"{sum(1 for r in an.assets if r.endswith('.ANM'))} .ANM, "
                  f"reported in the build summary")
 
+            # The game's own models are the standard: exporting one and
+            # importing it onto a *different* aircraft has to keep every
+            # control surface working. Aircraft do not share bone names -- only
+            # BODY and HACH are common to all 41 -- so this only holds because
+            # the mixer travels inside the glTF.
+            from acx_plane.glview import Mixer
+            trans_ok, trans_bad = 0, []
+            for a, b in ((2, 11), (11, 29), (29, 2), (36, 2), (2, 36),
+                         (0, 2), (30, 11), (19, 3)):
+                try:
+                    gp = str(Path(td) / f"tx{a}.glb")
+                    if not Path(gp).exists():
+                        gltf_out.write_glb(
+                            scene.load_aircraft(ar, a, "P", 0).model, gp)
+                    pt = Project(c, REPLACE, b)
+                    pt.name = "selftest-transplant"
+                    pt.art.append(ArtEdit(path=gp, lods=("P",), fit=True))
+                    ov, _w = build_mod.preview_records(pt, ar)
+                    cr = scene.load_aircraft(
+                        build_mod.PreviewArchive(ar, ov), b, "P", 0)
+                    mx = Mixer(cr.model)
+                    n = len(mx.slot_bones)
+                    live = sum(1 for sb in mx.slot_bones if sb)
+                    if n and live == n:
+                        trans_ok += 1
+                    else:
+                        trans_bad.append(f"FIG{a:02d}->FIG{b:02d} {live}/{n}")
+                except Exception as ex:                        # noqa: BLE001
+                    trans_bad.append(f"FIG{a:02d}->FIG{b:02d} {ex}"[:40])
+            gate("a model transplanted onto another aircraft keeps its "
+                 "control surfaces",
+                 not trans_bad,
+                 f"{trans_ok} transplant(s), every rule bound"
+                 if not trans_bad else "; ".join(trans_bad[:3]))
+
             # A new slot's art must land on the new row. It used to be
             # written to the donor's records, so the imported model replaced
             # the aircraft it was borrowed from and the new slot kept its
@@ -746,7 +781,7 @@ def selftest(game, deep: bool = False) -> int:
                  sa.new.get("FIG42P.PMD") != ar.get("FIG29P.PMD")
                  and sa.new.get("FIG42B.PMD") == ar.get("FIG29B.PMD"),
                  "FIG42P is the import, FIG42B is still the clone")
-            over = build_mod.preview_records(ps, ar)
+            over, _ovw = build_mod.preview_records(ps, ar)
             gate("the viewport preview is the art that will ship",
                  "FIG29P.PMD" in over
                  and over["FIG29P.PMD"] == sa.new["FIG42P.PMD"],

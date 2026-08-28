@@ -295,8 +295,8 @@ def _add_art(out: Output, ar, project, art, want_texture: bool = True) -> None:
 
 
 def preview_records(project, ar) -> dict:
-    """The art this project would build, keyed by the record the viewport asks
-    for.
+    """`(records, warnings)` for the art this project would build, keyed by the
+    record the viewport asks for.
 
     The same pipeline the build runs, so what the viewport draws is what will
     ship.  The keys are renamed back to the source row because the viewport
@@ -328,19 +328,33 @@ def preview_records(project, ar) -> dict:
         for rec, payload in table.items():
             key = rec if src == dst else (_renumber(rec, dst, src) or rec)
             recs[key.upper()] = payload
-    return recs
+    return recs, list(out.warnings)
 
 
 class PreviewArchive:
-    """The stock archive with the project's own art laid over it."""
+    """The stock archive with the project's own art laid over it.
+
+    The override goes on `read`, not only on `get`, because that is the funnel:
+    `get` resolves a name and reads it, `get_by_rid` resolves an id and reads
+    it, and `glob` hands back entries the caller reads itself.  Overriding only
+    `get` left anything found by `glob` -- which is how `load_aircraft`
+    discovers an aircraft's clips -- reading the stock bytes, so an imported
+    animation never reached the clip player.
+    """
 
     def __init__(self, base, overrides: dict):
         self._base = base
         self._over = overrides
 
+    def read(self, entry):
+        got = self._over.get(str(getattr(entry, "name", "")).upper())
+        return got if got is not None else self._base.read(entry)
+
     def get(self, name, region=None):
         got = self._over.get(str(name).upper())
-        return got if got is not None else self._base.get(name, region)
+        if got is not None:
+            return got
+        return self._base.get(name, region)
 
     def __getattr__(self, k):
         return getattr(self._base, k)

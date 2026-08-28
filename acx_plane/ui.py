@@ -1419,11 +1419,11 @@ class Window(QtWidgets.QMainWindow):
                self.project.art_source, self.project.fig, self.project.mode)
         if key != getattr(self, "_preview_key", None):
             self._preview_key = key
-            self._preview_over = {}
+            self._preview_over, self._preview_warnings = {}, []
             if self.project.art or self.project.skins or self.project.sockets:
                 try:
-                    self._preview_over = build_mod.preview_records(
-                        self.project, self.archive)
+                    self._preview_over, self._preview_warnings = \
+                        build_mod.preview_records(self.project, self.archive)
                 except Exception as e:                          # noqa: BLE001
                     self.status.setText(f"import failed: {e}")
         if not self._preview_over:
@@ -1452,11 +1452,44 @@ class Window(QtWidgets.QMainWindow):
         m = self.craft.model
         imported = f"FIG{art:02d}{self.lod}.PMD" in getattr(
             self, "_preview_over", {})
-        self.status.setText(
-            f"FIG{art:02d}{self.lod}  {len(m.bones)} bones  "
-            f"{m.triangle_count()} triangles  {len(m.sockets)} mount points  "
-            f"{len(m.clips)} clip(s)"
-            + ("   [imported]" if imported else "   [stock]"))
+        line = (f"FIG{art:02d}{self.lod}  {len(m.bones)} bones  "
+                f"{m.triangle_count()} triangles  {len(m.sockets)} mount "
+                f"points  {len(m.clips)} clip(s)"
+                + ("   [imported]" if imported else "   [stock]"))
+
+        # A mixer whose rules lost their bones leaves the sliders doing
+        # nothing, and the sliders are the first thing anyone tries. Say it
+        # here rather than only in the Surfaces tab.
+        mx = self.view.mixer
+        dead = 0
+        if mx is not None and mx.blend is not None:
+            rows = mx.report()
+            dead = sum(1 for r in rows if not r["moves"])
+            line += f"   control surfaces {len(rows) - dead}/{len(rows)}"
+        self.status.setText(line)
+        self.status.setStyleSheet("color:#c66;" if dead and imported else "")
+        if dead and imported:
+            self._warn_surfaces(dead)
+
+    def _warn_surfaces(self, dead: int) -> None:
+        """Why the sliders stopped doing anything, once and in plain terms."""
+        names = []
+        for w in getattr(self, "_preview_warnings", []):
+            if ".MPD" in w and "lost their bone" in w:
+                names = [n.strip() for n in w.rpartition(":")[2].split(",")]
+                break
+        if getattr(self, "_warned_surfaces", None) == (dead, tuple(names)):
+            return
+        self._warned_surfaces = (dead, tuple(names))
+        msg = (f"{dead} control-surface rule(s) have no bone on the imported "
+               f"model, so the sliders will not move anything.\n\n"
+               f"FIG##.MPD drives its bones by name. The imported skeleton "
+               f"uses different names, so the rules have nothing to address.")
+        if names:
+            msg += "\n\nThe mixer is looking for: " + ", ".join(names[:10])
+        msg += ("\n\nRename the bones in the source file to match, or import "
+                "with skeleton = keep to hold on to this aircraft's own.")
+        QtWidgets.QMessageBox.warning(self, "control surfaces", msg)
 
     def _refresh_hitshape(self) -> None:
         """PL_PARAM +216..+287 -- the six probes sub_7015C actually sweeps."""

@@ -99,7 +99,7 @@ own where a merged one could not. The Art tab has the same thing behind
 `every level of detail, one file each`.
 
 The GUI needs PySide6 and PyOpenGL; nothing else here does. `--selftest` runs
-40 checks without a display, `--deep` adds two that build the window offscreen.
+42 checks without a display, `--deep` adds two that build the window offscreen.
 See [aircraft.md](aircraft.md).
 
 ## acxsdk.py — symbols

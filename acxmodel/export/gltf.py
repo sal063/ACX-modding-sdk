@@ -280,6 +280,7 @@ def build(model, scale: float = 1.0, interpolation: str = "LINEAR",
         g["textures"] = textures
     if animations:
         g["animations"] = animations
+
     g["bufferViews"] = buf.views
     g["accessors"] = buf.accessors
     g["buffers"] = [{"byteLength": len(buf.blob)}]
@@ -305,6 +306,19 @@ def build(model, scale: float = 1.0, interpolation: str = "LINEAR",
         "acx_scale": scale,
         "acx_units": "model units" if scale == 1.0 else f"model units x {scale}",
     }
+
+    # The mixer itself, not just a readable summary of it. It addresses bones
+    # through the primary clip's node table, and aircraft do not share bone
+    # names -- only BODY and HACH are common to all 41 -- so a model imported
+    # onto a different aircraft has to bring its own or the rules waiting there
+    # will name bones it does not have. Under a kilobyte.
+    raw = getattr(model, "blend_raw", None)
+    if raw:
+        g["extras"]["acx_mpd"] = base64.b64encode(raw).decode()
+        src = (model.clips[0].source
+               if model.clips and model.clips[0].source is not None else None)
+        g["extras"]["acx_mpd_nodes"] = ([n.name for n in src.nodes] if src
+                                        else [b.name for b in model.bones])
     return g, bytes(buf.blob)
 
 

@@ -414,9 +414,38 @@ the file at all.
 
 **Export.** `export this aircraft as glTF` writes what is on screen, clips
 included, in whichever container the filename asks for: `.glb` is
-self-contained, `.gltf` writes a sidecar `.bin`. Round-tripping an aircraft
-through it is the strongest check the pipeline has — FIG02P comes back with its
-13 bones, 18 mount points and all four clips.
+self-contained, `.gltf` writes a sidecar `.bin`. `every level of detail, one
+file each` writes all six, named for the record each came from; they are
+separate files because the levels do not share a skeleton, so each one imports
+back on its own where a merged file could not.
+
+Round-tripping an aircraft through it is the strongest check the pipeline has —
+FIG02P comes back with its 13 bones, 18 mount points and all four clips, and no
+warnings.
+
+### Transplanting a model onto another aircraft
+
+The aircraft do not share bone names. Only `BODY` and `HACH` are common to all
+41: the F-22 has `ELVL` and `ELVR`, aircraft 11 has `ELV`, aircraft 36 has
+`ABKL1` and `ALRL`. So a `FIG##.MPD` mixer is written for one specific
+skeleton, and importing one aircraft's model onto another used to leave the
+target's mixer addressing bones the new model had never had — every slider
+dead, with the reason buried in a warning.
+
+Name matching cannot fix that: `ELVL` and `ELV` are different spellings of the
+same idea and guessing between them would be worse than not guessing. So the
+mixer travels **inside the glTF**, in `extras.acx_mpd`, along with the node
+order it was authored against. A model imported anywhere brings its own control
+surfaces, and the importer rebuilds the node ids against whatever skeleton is
+written.
+
+Sixty random cross-aircraft transplants keep every control-surface rule bound.
+
+Names are also matched by meaning rather than by spelling, so a rig exported
+through Blender, Mixamo or by hand — `Armature|ELVL`, `mixamorig:ELVL`,
+`Bone_ELVL`, `ELVL.001` — binds as the rig it is. That is a fallback: an exact
+match always wins, and a normalised match is only taken when it is unambiguous
+on both sides.
 
 ---
 

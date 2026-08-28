@@ -43,6 +43,7 @@ import numpy as np
 
 from . import anm as anm_mod
 from . import build_pdw
+from . import names as names_mod
 from . import convert
 from . import pmd as pmd_mod
 
@@ -600,6 +601,15 @@ def load(path, donor: pmd_mod.Pmd, scale: float = 1.0, fit: bool = False,
     """
     g = Gltf(path)
     js = g.json
+
+    # Bind by meaning before anything reads a name. Exporters decorate --
+    # `Armature|ELVL`, `mixamorig:ELVL`, `Bone_ELVL`, `ELVL.001` -- and every
+    # stage downstream binds by name: the skeleton, the locators' parents, the
+    # clips' node table and the `.MPD` slots that address it. Renaming the
+    # nodes once here is what stops a rig that is only spelled differently from
+    # arriving with its control surfaces dead.
+    node_renames = _align_nodes(g, donor)
+
     world = g.world_matrices()
     bone_of = {b.name.upper(): b.index for b in donor.bones}
 
@@ -734,7 +744,45 @@ def load(path, donor: pmd_mod.Pmd, scale: float = 1.0, fit: bool = False,
         # leaving it looking like the file was not read.
         "clips_on_donor_skeleton": borrowed,
         "animations_dropped": max(dropped, 0),
+        # Which incoming names were read as which of the donor's.
+        "node_renames": node_renames,
+        # The mixer this model was authored with, if it brought one.
+        "mpd": _embedded_mpd(js),
+        "mpd_nodes": (js.get("extras") or {}).get("acx_mpd_nodes") or [],
     }
+
+
+def _embedded_mpd(js) -> bytes | None:
+    """The `.MPD` an export of this toolkit put in `extras`, if present."""
+    blob = (js.get("extras") or {}).get("acx_mpd")
+    if not blob:
+        return None
+    try:
+        data = base64.b64decode(blob)
+    except Exception:                                          # noqa: BLE001
+        return None
+    return data if data[:4] == b".MPD" else None
+
+
+def _align_nodes(g: Gltf, donor: pmd_mod.Pmd) -> dict:
+    """Rewrite glTF node names to the donor's spelling where they clearly mean
+    the same bone or locator.  Returns what changed."""
+    want = [b.name for b in donor.bones] + [l.name for l in donor.locators]
+    nodes = g.json.get("nodes", [])
+    have = [n.get("name") for n in nodes if n.get("name")]
+    if not have or not want:
+        return {}
+    mapping = names_mod.align(have, want)
+    changed = {}
+    for n in nodes:
+        nm = n.get("name")
+        if not nm:
+            continue
+        hit = mapping.get(nm)
+        if hit is not None and hit != nm:
+            changed[nm] = hit
+            n["name"] = hit
+    return changed
 
 
 def _material(js, index, default_flags):
