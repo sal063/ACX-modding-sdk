@@ -887,7 +887,19 @@ class Window(QtWidgets.QMainWindow):
         if 0 <= r < len(table):
             table.pop(r)
             widget.takeItem(r)
-            self._refresh_build()
+            self._reload_art()
+
+    def _reload_art(self) -> None:
+        """An import changed: rebuild the overlay and redraw."""
+        self._preview_key = None
+        lods = scene.available_lods(self._preview_archive(),
+                                    self.project.art_source
+                                    if self.project.mode == NEW_SLOT
+                                    else self.project.fig)
+        if lods and self.lod not in lods:
+            self.lod = lods[0]
+        self._load_model()
+        self._refresh_build()
 
     def _add_gltf(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
@@ -901,7 +913,7 @@ class Window(QtWidgets.QMainWindow):
             animation=self.art_anim.currentText(),
             sockets=self.art_sock.currentText()))
         self.art_list.addItem(f"{Path(path).name}  -> {''.join(lods)}")
-        self._refresh_build()
+        self._reload_art()
 
     def _add_skin(self) -> None:
         path, _ = QtWidgets.QFileDialog.getOpenFileName(
@@ -1361,19 +1373,43 @@ class Window(QtWidgets.QMainWindow):
             return
         self._load_model()
 
+    def _preview_archive(self):
+        """The stock archive, or it plus whatever the project has imported.
+
+        Rebuilt only when an import actually changes, since it runs the real
+        pipeline rather than a preview of one."""
+        key = (tuple((a.path, a.lods, a.fit, a.scale, a.skeleton, a.geometry)
+                     for a in self.project.art),
+               tuple((s.path, s.lods, s.colour) for s in self.project.skins),
+               tuple((s.lod, s.name, s.bone, s.delete, s.position)
+                     for s in self.project.sockets),
+               self.project.art_source, self.project.fig, self.project.mode)
+        if key != getattr(self, "_preview_key", None):
+            self._preview_key = key
+            self._preview_over = {}
+            if self.project.art or self.project.skins or self.project.sockets:
+                try:
+                    self._preview_over = build_mod.preview_records(
+                        self.project, self.archive)
+                except Exception as e:                          # noqa: BLE001
+                    self.status.setText(f"import failed: {e}")
+        if not self._preview_over:
+            return self.archive
+        return build_mod.PreviewArchive(self.archive, self._preview_over)
+
     def _load_model(self) -> None:
         art = (self.project.art_source if self.project.mode == NEW_SLOT
                else self.project.fig)
+        ar = self._preview_archive()
         try:
-            self.craft = scene.load_aircraft(self.archive, art, self.lod,
-                                             self.colour)
+            self.craft = scene.load_aircraft(ar, art, self.lod, self.colour)
         except KeyError:
             self.craft = None
             self.view.set_model(None)
             self.status.setText(f"FIG{art:02d} has no model on this disc")
             return
         self._loading = True
-        cols = scene.available_colours(self.archive, art, self.lod)
+        cols = scene.available_colours(ar, art, self.lod)
         self.col_box.clear()
         self.col_box.addItems([str(c) for c in cols] or ["0"])
         self._loading = False
@@ -1381,10 +1417,13 @@ class Window(QtWidgets.QMainWindow):
         self._refresh_clips()
         self._refresh_hitshape()
         m = self.craft.model
+        imported = f"FIG{art:02d}{self.lod}.PMD" in getattr(
+            self, "_preview_over", {})
         self.status.setText(
             f"FIG{art:02d}{self.lod}  {len(m.bones)} bones  "
             f"{m.triangle_count()} triangles  {len(m.sockets)} mount points  "
-            f"{len(m.clips)} clip(s)")
+            f"{len(m.clips)} clip(s)"
+            + ("   [imported]" if imported else "   [stock]"))
 
     def _refresh_hitshape(self) -> None:
         """PL_PARAM +216..+287 -- the six probes sub_7015C actually sweeps."""

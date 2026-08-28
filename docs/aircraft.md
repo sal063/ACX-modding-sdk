@@ -367,6 +367,15 @@ is the way around it.
 
 ## Import
 
+The viewport shows what will ship: an import is run through the real build
+pipeline and laid over the stock archive, so the model in the window is the
+record the mod will carry. The status line says `[imported]` or `[stock]`.
+
+For a new roster slot the art is read from whichever aircraft is being borrowed
+from and written to the new row's own records, overriding what `_clone_assets`
+copied there. The donor aircraft is never replaced, and a level of detail the
+import does not cover keeps the clone.
+
 **Model.** glTF 2.0 in, through `acxmodel`'s importer and the four writers.
 The one decision that turns a mesh swap into a rig swap is whether the file
 brings its own skeleton: a file exported from this toolkit answers no, so every

@@ -650,6 +650,33 @@ def selftest(game, deep: bool = False) -> int:
                  not broken and kinds["PMD"] and kinds["ANM"] and kinds["PDW"],
                  ", ".join(f"{k} x{v}" for k, v in kinds.items() if v)
                  or "; ".join(broken[:2]))
+            # A new slot's art must land on the new row. It used to be
+            # written to the donor's records, so the imported model replaced
+            # the aircraft it was borrowed from and the new slot kept its
+            # clone.
+            ps = Project(c, NEW_SLOT, 42)
+            ps.name = "selftest-slot-art"
+            ps.donor = 29
+            ps.art.append(ArtEdit(path=glb, fit=True))
+            ps.skins.append(SkinEdit(path=png))
+            sa = build_mod.build(ps, ar)
+            donor_hit = sorted(r for r in sa.assets if "FIG" in r.upper())
+            on_new = sorted(r for r in sa.new
+                            if r.endswith(".PMD") and r.startswith("FIG42"))
+            gate("a new slot's imported art lands on the new row, not the "
+                 "donor",
+                 not donor_hit and "FIG42P.PMD" in on_new,
+                 f"{len(on_new)} FIG42 model(s) in new/, "
+                 f"{len(donor_hit)} donor record(s) replaced")
+            gate("the import overrides the clone rather than sitting beside it",
+                 sa.new.get("FIG42P.PMD") != ar.get("FIG29P.PMD")
+                 and sa.new.get("FIG42B.PMD") == ar.get("FIG29B.PMD"),
+                 "FIG42P is the import, FIG42B is still the clone")
+            over = build_mod.preview_records(ps, ar)
+            gate("the viewport preview is the art that will ship",
+                 "FIG29P.PMD" in over
+                 and over["FIG29P.PMD"] == sa.new["FIG42P.PMD"],
+                 f"{len(over)} record(s) overlaid on the stock archive")
             gate("the skin overrides the glTF's own texture rather than "
                  "racing it",
                  all("256x256 skin" in w or "skin" not in w

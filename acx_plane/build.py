@@ -225,6 +225,30 @@ def _roster_after(project) -> list:
 # art
 # ---------------------------------------------------------------------------
 
+def _art_rows(project):
+    """(row the art is read from, row it is written to).
+
+    For a replacement both are the row being replaced.  For a new slot the
+    geometry is read from whichever aircraft is being borrowed from and written
+    to the new row, whose records `_clone_assets` has already created -- so an
+    import overrides the clone rather than replacing the donor's own aircraft.
+    """
+    if project.mode == "new-slot":
+        return project.art_source, project.fig
+    return project.fig, project.fig
+
+
+def _emit_art(out: Output, project, record: str, payload: bytes) -> str:
+    """Route one produced record, renaming it when the rows differ."""
+    src, dst = _art_rows(project)
+    if src == dst:
+        out.assets[record] = payload
+        return record
+    renamed = _renumber(record, src, dst) or record
+    out.new[renamed] = payload
+    return renamed
+
+
 def _add_art(out: Output, ar, project, art, want_texture: bool = True) -> None:
     """One glTF, through the pipeline `replace.plan` already implements.
 
@@ -232,12 +256,12 @@ def _add_art(out: Output, ar, project, art, want_texture: bool = True) -> None:
     `resolve_lods` makes it: `G` is the landing gear and `F` a marker, so the
     default is the four that are the aircraft.
     """
-    fig = project.art_source if project.mode == "new-slot" else project.fig
+    src, dst = _art_rows(project)
     from acxmodel import scene, pmd as pmd_mod
-    donor_rec = f"FIG{fig:02d}{art.lods[0]}.PMD"
+    donor_rec = f"FIG{src:02d}{art.lods[0]}.PMD"
     donor = pmd_mod.parse(ar.get(donor_rec), donor_rec)
     imported = gltf_import.load(art.path, donor, scale=art.scale, fit=art.fit)
-    plan = replace_mod.plan(ar, fig, imported,
+    plan = replace_mod.plan(ar, src, imported,
                             lods="".join(art.lods),
                             skeleton=art.skeleton,
                             animation=art.animation,
@@ -245,10 +269,63 @@ def _add_art(out: Output, ar, project, art, want_texture: bool = True) -> None:
                             geometry=art.geometry,
                             texture=want_texture)
     for e in plan.entries:
-        out.assets[e.record] = e.payload
-        out.acxm_entries.append(e)
-    out.actions += plan.actions
+        rec = _emit_art(out, project, e.record, e.payload)
+        out.acxm_entries.append(acxm.Entry(e.region, rec, e.payload))
+    out.actions += ([(_renumber(r, src, dst) or r, w) for r, w in plan.actions]
+                    if src != dst else plan.actions)
     out.warnings += plan.warnings
+
+
+def preview_records(project, ar) -> dict:
+    """The art this project would build, keyed by the record the viewport asks
+    for.
+
+    The same pipeline the build runs, so what the viewport draws is what will
+    ship.  The keys are renamed back to the source row because the viewport
+    loads a new slot's art through the row it was borrowed from -- the new
+    row's records do not exist on the disc to be loaded.
+    """
+    out = Output()
+    skinned = {l for sk in project.skins for l in sk.lods}
+    for art in project.art:
+        try:
+            _add_art(out, ar, project, art,
+                     bool(art.texture) and not set(art.lods) <= skinned)
+        except Exception as e:                                  # noqa: BLE001
+            out.warnings.append(f"{Path(art.path).name}: {e}")
+    for skin in project.skins:
+        try:
+            _add_skin(out, ar, project, skin)
+        except Exception as e:                                  # noqa: BLE001
+            out.warnings.append(f"{Path(skin.path).name}: {e}")
+    if project.sockets:
+        try:
+            _add_sockets(out, ar, project)
+        except Exception as e:                                  # noqa: BLE001
+            out.warnings.append(f"sockets: {e}")
+
+    src, dst = _art_rows(project)
+    recs = {}
+    for table in (out.assets, out.new):
+        for rec, payload in table.items():
+            key = rec if src == dst else (_renumber(rec, dst, src) or rec)
+            recs[key.upper()] = payload
+    return recs
+
+
+class PreviewArchive:
+    """The stock archive with the project's own art laid over it."""
+
+    def __init__(self, base, overrides: dict):
+        self._base = base
+        self._over = overrides
+
+    def get(self, name, region=None):
+        got = self._over.get(str(name).upper())
+        return got if got is not None else self._base.get(name, region)
+
+    def __getattr__(self, k):
+        return getattr(self._base, k)
 
 
 def _add_skin(out: Output, ar, project, skin) -> None:
@@ -260,19 +337,20 @@ def _add_skin(out: Output, ar, project, skin) -> None:
     and a transparent pixel of the same colour into one entry.
     """
     from acxmodel import scene
-    fig = project.art_source if project.mode == "new-slot" else project.fig
+    src, dst = _art_rows(project)
     rgba, w, h = build_pdw.from_png(skin.path)
     blob = build_pdw.build([(rgba, w, h)])
     for lod in skin.lods:
-        cols = scene.available_colours(ar, fig, lod)
+        cols = scene.available_colours(ar, src, lod)
         want = cols if skin.colour is None else [skin.colour]
         for c in want:
-            rec = f"FIG{fig:02d}{lod}_{c}.PDW"
+            rec = f"FIG{src:02d}{lod}_{c}.PDW"
+            if not ar.find(rec):
+                continue
+            out_rec = _emit_art(out, project, rec, blob)
             for e in ar.find_all(rec):
-                out.assets[rec] = blob
-                out.acxm_entries.append(acxm.Entry(e.region, rec, blob))
-            if ar.find(rec):
-                out.actions.append((rec, f"{w}x{h} skin"))
+                out.acxm_entries.append(acxm.Entry(e.region, out_rec, blob))
+            out.actions.append((out_rec, f"{w}x{h} skin"))
 
 
 def _add_sockets(out: Output, ar, project) -> None:
@@ -285,12 +363,12 @@ def _add_sockets(out: Output, ar, project) -> None:
     has to move.
     """
     from acxmodel import build_pmd, pmd as pmd_mod, scene
-    fig = project.art_source if project.mode == "new-slot" else project.fig
+    src_fig, dst_fig = _art_rows(project)
     by_lod = {}
     for s in project.sockets:
         by_lod.setdefault(s.lod.upper(), []).append(s)
     for lod, edits in by_lod.items():
-        rec = f"FIG{fig:02d}{lod}.PMD"
+        rec = f"FIG{src_fig:02d}{lod}.PMD"
         entry = ar.find(rec)
         if entry is None:
             out.warnings.append(f"{rec} is not on the disc; sockets skipped")
@@ -322,10 +400,10 @@ def _add_sockets(out: Output, ar, project) -> None:
                 for k, l in enumerate(locs)]
         blob = build_pmd.build(src, build_pmd.meshes_from(model),
                                locators=locs, joint_names=names)
+        out_rec = _emit_art(out, project, rec, blob)
         for e in ar.find_all(rec):
-            out.assets[rec] = blob
-            out.acxm_entries.append(acxm.Entry(e.region, rec, blob))
-        out.actions.append((rec, f"{len(locs)} mount points"))
+            out.acxm_entries.append(acxm.Entry(e.region, out_rec, blob))
+        out.actions.append((out_rec, f"{len(locs)} mount points"))
 
 
 # ---------------------------------------------------------------------------

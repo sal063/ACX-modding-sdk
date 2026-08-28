@@ -82,7 +82,7 @@ python acxplane.py fields   <game>
 ```
 
 The GUI needs PySide6 and PyOpenGL; nothing else here does. `--selftest` runs
-34 checks without a display, `--deep` adds two that build the window offscreen.
+37 checks without a display, `--deep` adds two that build the window offscreen.
 See [aircraft.md](aircraft.md).
 
 ## acxsdk.py — symbols
