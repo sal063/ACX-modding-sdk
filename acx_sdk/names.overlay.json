@@ -1,0 +1,421 @@
+{
+ "schema": 1,
+ "note": [
+  "Names this project established that the IDA database does not carry.",
+  "Applied on top of acx_symbols.json at load time, so regenerating the",
+  "export never loses them and the IDB is never written to.",
+  "",
+  "Keyed by IDA address as a hex string; guest is ida + 0x08804000.",
+  "Every entry names the evidence. A name with no `why` does not belong",
+  "here -- an invented name is worse than sub_XXXXXX, because it reads",
+  "like knowledge."
+ ],
+ "functions": {
+  "0x81c": {
+   "name": "ACX_EngineInit",
+   "why": "already named in the IDB; carves the 18 MB pool, builds the registry, loads the index"
+  },
+  "0x6bc": {
+   "name": "CDI_OnResourceRegistered",
+   "why": "installed at registry+24784 by ACX_EngineInit; called per asset, swaps entry addr for a model/texture manager slot"
+  },
+  "0x350c": {
+   "name": "CDI_SetRegisterCallback",
+   "why": "body is *(a1 + 24784) = a2"
+  },
+  "0xbb634": {
+   "name": "Wpn_CacheParamTables",
+   "why": "caches Res_GetByName(\"WPN_PRM.PRM\")+4 and (\"TP_PARAM.PRM\")+4 into two globals"
+  },
+  "0x1c2f04": {
+   "name": "Res_GetById",
+   "why": "id-table twin of Res_GetByName; resolves through sub_1D3650, 68 call sites (docs/moddability.md)"
+  },
+  "0x1c2f64": {
+   "name": "Res_GetByName",
+   "why": "returns *(entry+16) from CDI_FindByName; 180 call sites, named in docs/moddability.md"
+  },
+  "0x1c36d4": {
+   "name": "Res_GetEffectLibrary",
+   "why": "fetches resource id 4 (EFFECT.ZLF) as a bare literal (docs/moddability.md)"
+  },
+  "0x1d1c84": {
+   "name": "CDI_RegistryInit",
+   "why": "memsets entry[1024] and the 192-byte scope stack, sets the index/id-table globals, reads REGFILE.CDI's LBA"
+  },
+  "0x1d1fdc": {
+   "name": "CDI_RegisterResource_entry24",
+   "why": "appends a 24-byte entry, bumps the scope count, invokes the registry+24784 callback; named in docs/formats/record-stream.md"
+  },
+  "0x1d2d78": {
+   "name": "CDI_FindFolderIndex",
+   "why": "linear case-insensitive scan of the entry array, bounded by the scope count; named in docs/moddability.md"
+  },
+  "0x1d3018": {
+   "name": "CDI_EntryAt",
+   "why": "body is 24 * index + registry + 16"
+  },
+  "0x1d305c": {
+   "name": "CDI_FindByName",
+   "why": "CDI_FindFolderIndex then CDI_EntryAt"
+  },
+  "0x1d3314": {
+   "name": "CDI_LoadIndex",
+   "why": "reads the 0x20000-byte region directory, or queues REGFILE_INIT and spins on vblank"
+  },
+  "0x1d33b4": {
+   "name": "CDI_LoadRegion",
+   "why": "walks a region's record chain, inflates DEF. payloads, registers each and writes the id table"
+  },
+  "0x1d3a68": {
+   "name": "CDI_LoaderThread",
+   "why": "thread entry: dispatches to CDI_LoadIndex or CDI_LoadRegion, ends in sceKernelExitDeleteThread"
+  },
+  "0x1dcb2c": {
+   "name": "Gfx_RegisterModel",
+   "why": "called by CDI_OnResourceRegistered for class 0 with the asset address"
+  },
+  "0x1dcb84": {
+   "name": "Gfx_RegisterTexture",
+   "why": "called by CDI_OnResourceRegistered for class 1 with the asset address"
+  },
+  "0x69bd8": {
+   "name": "Aircraft_Load",
+   "why": "copies PL_PARAM row a3 to object+600, caches the pointer at object+992, then runs the parts pass sub_678A0 over it"
+  },
+  "0x678a0": {
+   "name": "Aircraft_ApplyParts",
+   "why": "adds a fitted part's TP_PARAM deltas onto the object's flight model in place, clamped against PL_PARAM rows 40 and 41"
+  },
+  "0x6e3c8": {
+   "name": "Aircraft_SpeedEnvelope",
+   "why": "solves max/min speed against altitude from the first nine floats of the row (docs/formats/PRM.md)"
+  },
+  "0x6e9ec": {
+   "name": "Player_SpeedIntegrator",
+   "why": "integrates thrust (+36) and drag_brake (+40) with the afterburner/airbrake blends"
+  },
+  "0x12b654": {
+   "name": "Menu_WindowHandler",
+   "why": "object class 100's message handler: 0 build, 1 update, 3 clear, 0x19 draw, 0x20 child event, 0x21 close. Reached only through the handler pointer at obj+12, so it has zero code xrefs"
+  },
+  "0x128ea8": {
+   "name": "Menu_LiveInput",
+   "why": "the live-state handler: moves the cursor past greyed/hidden items, and on X over a leaf sets flags |= 0x7000000 at window+16 and holds input for six frames"
+  },
+  "0x1056c": {
+   "name": "Menu_SetCursor",
+   "why": "writes cfg[windowId] = cursor; called from Menu_LiveInput on every cursor move"
+  },
+  "0x105a8": {
+   "name": "Menu_GetCursor",
+   "why": "reads cfg[windowId] back; how a screen learns which button was chosen after its window closed"
+  },
+  "0x12791c": {
+   "name": "Menu_BuildWindow",
+   "why": "unpacks the 36-byte parameter block into the window object at obj+224"
+  },
+  "0x12e598": {
+   "name": "Menu_LoadWindowParams",
+   "why": "copies a WND_PRM row into a 36-byte parameter block, which is why a WND_PRM edit lands on the next open"
+  },
+  "0x12bcac": {
+   "name": "Menu_OpenChild",
+   "why": "spawns a child window and returns its handle, stored at window+12"
+  },
+  "0x12b580": {
+   "name": "Menu_CloseWindow",
+   "why": "what Menu_WindowHandler's message 0x21 dispatches to; takes the object and tears the window down"
+  },
+  "0x162cbc": {
+   "name": "Mission_BindObjTables",
+   "why": "binds OBJ.OMD/MINIOBJ.OMD through OMD_UnpackSections12 into g_MissionObjTables, then caches CONT.PRM, NAMED.PRM and MODEL.PRM"
+  },
+  "0x1629c4": {
+   "name": "Mission_BindNpcTables",
+   "why": "binds NPCOBJ/NPCACT/NPCWPN and MIS.OMD, then the six special-weapon parameter sets"
+  },
+  "0x161914": {
+   "name": "OMD_UnpackSections12",
+   "why": "writes {payload, section0..section11} into a 13-pointer struct; each is payload + 4*offset, which is what pins OMD offsets as 32-bit words"
+  },
+  "0x161a9c": {
+   "name": "OMD_UnpackSections11",
+   "why": "the same for NPCOBJ.OMD's 11 sections; 12 pointers"
+  },
+  "0x15ae18": {
+   "name": "Mission_SpawnPlacement",
+   "why": "spawn one placement: reads the class byte, dispatches class 1 to object class 59 and classes 2..9 to 60, class 8 to the TGT.PMT path. Args (placement ptr, index, group)"
+  },
+  "0x162ef4": {
+   "name": "Mission_PreloadModels",
+   "why": "walks every placement's (class,variant) through the type table and NPCOBJ to a MODEL.PRM index, then loads one container per distinct result"
+  },
+  "0x15c4f0": {
+   "name": "Mission_ActionSpawn",
+   "why": "action opcode 0x04; spawns placement N if slot N is empty, else restarts its route"
+  },
+  "0x1d3b60": {
+   "name": "CDI_RequestLoad",
+   "why": "queues a container load on the loader thread; the blocking wrapper at 0x4e2c is this plus a loading-screen spin"
+  },
+  "0x1d3c4c": {
+   "name": "CDI_LoaderBusy",
+   "why": "non-zero while the loader thread still has work; what 0x4e2c spins on"
+  },
+  "0xd64e4": {
+   "name": "Mission_FighterColour",
+   "why": "picks which OT%02dC0..C3 colour variant a player-class fighter uses, from the placement index, its side byte and the NPCOBJ record's +22"
+  },
+  "0x15c044": {
+   "name": "Mission_ActionMove",
+   "why": "action opcode 0x05; writes a vec4 to transform+32, or to *(object+80)+176 when the object's byte at +152 is 3, and spawns the placement instead when it is not yet live"
+  },
+  "0x1c4e8": {
+   "name": "Aircraft_RowForHangarSlot",
+   "why": "scans PL_PARAM +368 for position+1 and stops at the first -1, so the sentinel and not the count word is what bounds the roster"
+  },
+  "0x18ed0": {
+   "name": "Menu_BuildAircraftList",
+   "why": "builds the hangar / gallery / multiplayer aircraft lists; case 0 walks 40 positions through Aircraft_RowForHangarSlot and styles one WND_ITEM each"
+  },
+  "0x1af98": {
+   "name": "Hangar_FillAircraftPanel",
+   "why": "fills the hangar gauges and bars: missile ammo x TP_PARAM +152, the five weapon slots labelled MMES 384 + row, and the six bars with the equipped weapon +322/+323 folded in"
+  },
+  "0x6e364": {
+   "name": "Aircraft_SettleSpeed",
+   "why": "lerps PL_PARAM +24 -> +32 by altitude into object+176, the speed the aircraft coasts to and the sink/acceleration crossover"
+  },
+  "0x6e6ac": {
+   "name": "Aircraft_ControlAuthority",
+   "why": "builds object+204/+208/+212 out of PL_PARAM +44/+48/+52 and the speed"
+  },
+  "0x6da4c": {
+   "name": "Aircraft_PitchAxis",
+   "why": "pitch: PL_PARAM +56 rate, +60 down-scale, +64/+68 rate limits, +76 AoA coupling; writes object+220 and the frame delta at object+304"
+  },
+  "0x6e11c": {
+   "name": "Aircraft_YawAxis",
+   "why": "yaw: PL_PARAM +80/+84/+88 and the +96 sideslip coupling; writes object+224 and object+308"
+  },
+  "0x6e2ac": {
+   "name": "Aircraft_RollAxis",
+   "why": "roll: PL_PARAM +100/+104/+108; writes object+228 and object+312"
+  },
+  "0x6de90": {
+   "name": "Aircraft_AssistedAxes",
+   "why": "the assisted-control alternative to the yaw and roll stages, reached when the control mode is not expert"
+  },
+  "0x70aac": {
+   "name": "Aircraft_FlowAlign",
+   "why": "swings the nose onto the velocity vector at PL_PARAM +72 (pitch) and +92 (yaw), from the angle of attack and sideslip at object+240/+244"
+  },
+  "0x70ea0": {
+   "name": "Aircraft_BankTurn",
+   "why": "turns and climbs the flight path with bank: PL_PARAM +112..+136; also the sink below the settle speed"
+  },
+  "0x77998": {
+   "name": "Anim_RateLimit",
+   "why": "the approach filter every control axis shares: (kind, target, current, response, damping) -> the new current"
+  },
+  "0x66f20": {
+   "name": "Aircraft_BuildHitShape",
+   "why": "packs PL_PARAM +216..+287 into the six collision probes at object+384 and the gun muzzle at object+480 from +164..+172 and the +290 preset"
+  },
+  "0x74170": {
+   "name": "Aircraft_FireGun",
+   "why": "spawns the cannon tracer at object+480, alternating barrels on the twin presets 7 and 8"
+  },
+  "0x7183c": {
+   "name": "Aircraft_LockOn",
+   "why": "turns the air-to-air and air-to-ground bars plus the equipped weapon's +322/+323 into the lock-on cone and the reticle slew rate"
+  },
+  "0x6fbb4": {
+   "name": "Aircraft_GroundClamp",
+   "why": "clamps the aircraft Y to terrain + PL_PARAM +384"
+  },
+  "0x69aa8": {
+   "name": "Aircraft_FreeFlightOverride",
+   "why": "overwrites the speed envelope and halves the pitch and roll rates outside the full flight model"
+  },
+  "0x63adc": {
+   "name": "Player_FlightFSM",
+   "why": "the player aircraft message handler; caches the PL_PARAM row in dword_287DA0 and runs the flight update stages in order"
+  },
+  "0x1201c8": {
+   "name": "MMES_String",
+   "why": "Res_GetById(rid[language]) + 4 + 32*index, recomputed on every label draw and with no bound check, which is what makes MMES growable"
+  },
+  "0x1c7820": {
+   "name": "Obj_FromHandle",
+   "why": "handle -> object pointer with a generation check: (h & 0xFFF) * stride + base, valid only when the slot generation matches h >> 12"
+  },
+  "0x1c7780": {
+   "name": "Obj_ToHandle",
+   "why": "the inverse of Obj_FromHandle; what every menu and mission table stores instead of a raw pointer"
+  },
+  "0x12c178": {
+   "name": "Menu_ItemSetFlags",
+   "why": "ORs a mask into a window item runtime record at *(window+232) + 20*index + 8"
+  },
+  "0x12c208": {
+   "name": "Menu_ItemClearFlags",
+   "why": "the AND-NOT twin of Menu_ItemSetFlags, same record"
+  },
+  "0x1ce5c": {
+   "name": "Config_TestUnlock",
+   "why": "*(u16 *)(cfg + 850 + 2*aircraft) & mask -- bit 0 available, bit 1 owned, 0x10/0x20/0x40 the three extra liveries, 0x100/0x200 the two special weapons bought, 0xC00 which one is equipped, 0x7000 which livery. The array is 40 entries"
+  },
+  "0x9410": {
+   "name": "Config_CurrentAircraft",
+   "why": "the PL_PARAM row the player is flying, which is also the %02d in every FIG asset name"
+  },
+  "0x9438": {
+   "name": "Config_SetAircraft",
+   "why": "the setter for Config_CurrentAircraft"
+  },
+  "0x12f428": {
+   "name": "Menu_ItemSetValue",
+   "why": "writes the numeric value a hangar gauge shows for one item"
+  },
+  "0x12c09c": {
+   "name": "Menu_ItemSetLabel",
+   "why": "points one window item at an MMES string index"
+  },
+  "0x1cd98": {
+   "name": "Config_SetUnlock",
+   "why": "ORs a mask into unlockFlags[aircraft] at cfg+850; the array is 40 entries with fittedPart[7][5] immediately after it, so an index past 39 writes into the fitted parts"
+  },
+  "0x1cdf8": {
+   "name": "Config_ClearUnlock",
+   "why": "the AND-NOT twin of Config_SetUnlock, same array and the same bound"
+  },
+  "0x12d474": {
+   "name": "Menu_ListStep",
+   "why": "(items, cursor, columnLen, dir) -> the next cursor for a style-4 list. Splits the cursor as row = c %% 20 and column = c / 20, moves left and right with `column ^= 1`, recombines as 20*column + row, and steps over any item whose flags carry 0x0E -- so the grid is exactly two columns of twenty and entry 40 is unreachable"
+  },
+  "0x12d6e4": {
+   "name": "Menu_ListInput",
+   "why": "the style-4/5 list input handler, called from the top of Menu_LiveInput. Loads the parameters of the window its item opens and passes that window's item_count (WND_PRM +18) to Menu_ListStep as the column length"
+  },
+  "0x12ccd0": {
+   "name": "Menu_DrawListMarkers",
+   "why": "draws the row of markers for a style-4 list: 10 px apart, wrapping once at index 20 onto a second line 15 px down, with the highlight drawn from the same loop -- so an index past 40 draws at the end of the second line and the highlight follows it"
+  },
+  "0x1f2924": {
+   "name": "Sfx_Trigger?",
+   "why": "called with 0x4000001 on a menu cursor move and 0x4000005/6 on window open and close; the id pattern and the call sites are the evidence, the mixer behind it was not followed"
+  },
+  "0x124cb8": {
+   "name": "Menu_ShowMesString",
+   "why": "(file, index, flags) -> forwards to sub_124D00 with the message context. The hangar draws an aircraft description with index = fig + 4954, or + 5852 when an extra livery is owned, or + 4913 in the multiplayer list (sub_162CC case 0x19) -- so a row past the shipped forty indexes into the multiplayer strings"
+  },
+  "0x94a0": {
+   "name": "Config_Language",
+   "why": "the language index 0..6 in the order JP EN IT KR SP FR GE; MMES_String uses it to pick the MMES resource id out of {94,85,93,95,96,91,92}"
+  },
+  "0x124d00": {
+   "name": "Mes_ShowByName",
+   "why": "(context, file, id, flags) -- what Menu_ShowMesString forwards to; resolves the .MES record by name and the message by its global id"
+  },
+  "0xfc28": {
+   "name": "Config_CurrentColour",
+   "why": "the byte at cfg+331, the livery the FIG%02dP_%d.PDW loader (sub_438E0) asks for. Written ONLY by Config_SetColour, which runs only when the player actually cycles the livery -- so it keeps the previous aircraft's value until then"
+  },
+  "0x946c": {
+   "name": "Config_SetColour",
+   "why": "cfg+331 = colour. Called only from Hangar_LoadColour, i.e. only on an actual livery change; Config_SetAircraft does not reset it"
+  },
+  "0x18da8": {
+   "name": "Hangar_LoadColour",
+   "why": "(handle, colour) -- builds fig%02dh.PMD / fig%02dh_%d.PDW / fig%02dh00.ANM for the current row, stores the colour with Config_SetColour and reloads the hangar model"
+  },
+  "0x1ab78": {
+   "name": "Hangar_CycleColour",
+   "why": "SELECT in the hangar. Steps colour 1..3 looking for a livery Config_TestUnlock says is owned (masks 0x10/0x20/0x40), wraps to 0, and on a change records the choice in bits 12-14 of the same unlockFlags word (Config_ClearUnlock 0x7000 then Config_SetUnlock 0x1000<<(c-1)) and sets the [COLOR] label to MMES 613 + colour"
+  },
+  "0x1c5d8c": {
+   "name": "Config_TestUnlockId",
+   "why": "the FLAT id space, not the per-aircraft word: id<40 is aircraft owned, 40..79 livery 1 of id-40, 80..119 livery 2, 120..159 livery 3, 160..219 parts, then medals. Only four callers, all achievements -- the hangar tests ownership through Config_TestUnlock directly"
+  }
+ },
+ "globals": {
+  "0x261260": {
+   "name": "g_CDI_Registry",
+   "why": "the registry object ACX_EngineInit passes to CDI_RegistryInit; entry[1024] at +16, scope stack at +24592, callback at +24784"
+  },
+  "0x295a94": {
+   "name": "g_WpnPrmRows",
+   "why": "Wpn_CacheParamTables writes Res_GetByName(\"WPN_PRM.PRM\")+4 here"
+  },
+  "0x295a98": {
+   "name": "g_TpParamRows",
+   "why": "Wpn_CacheParamTables writes Res_GetByName(\"TP_PARAM.PRM\")+4 here"
+  },
+  "0x38c534": {
+   "name": "g_CDI_RegionIndex",
+   "why": "CDI_RegistryInit points it at the 0x20000-byte region directory"
+  },
+  "0x38c53c": {
+   "name": "g_CDI_IdTable",
+   "why": "CDI_RegistryInit points it at base+0x28000; CDI_LoadRegion writes u16 entry indices into it by resource id"
+  },
+  "0x27caf4": {
+   "name": "g_Config",
+   "why": "the config object: a flat array of one cursor byte per window id at +0, then mode at +320, view at +322, area at +327, mission at +328, difficulty at +329"
+  },
+  "0x2a12e8": {
+   "name": "g_MissionObjTables",
+   "why": "OMD_UnpackSections12's output for OBJ.OMD: +0 payload, +4*(1+s) section s. +4 is the placement base and +48 the route base, which is why both appear as separate globals in the decompiler"
+  },
+  "0x2a1350": {
+   "name": "g_MissionNpcTables",
+   "why": "the same for NPCOBJ.OMD: +0 payload, +4*(1+s) section s. Section 0 (stride 12) is the unit catalogue"
+  },
+  "0x2a13c0": {
+   "name": "g_ContPrm",
+   "why": "CONT.PRM payload; 354 x 32-byte display names, indexed by the u16 at NPCOBJ section 0 +0"
+  },
+  "0x2a13c8": {
+   "name": "g_ModelPrm",
+   "why": "MODEL.PRM payload; 135 x 8-byte container names, indexed by the u8 at NPCOBJ section 0 +2"
+  },
+  "0x2a09dc": {
+   "name": "g_EntitySlots",
+   "why": "live entities as {transform*, object*} pairs indexed by placement index. sub_15C044 writes a vec4 position at transform+32 and treats a null transform as 'not spawned'; sub_15C4F0 reads the object for its state at +140/+152"
+  },
+  "0x29abe0": {
+   "name": "g_EntityCount",
+   "why": "how many g_EntitySlots pairs are live; every scan of that array is bounded by it"
+  },
+  "0x27eed8": {
+   "name": "g_PlayerTransform",
+   "why": "the player's transform node, same shape as an entity slot's first word: sub_15C044 reads its position from +32 as the fallback origin, and the camera handler sub_62DA0 reads +32/+36 through it"
+  },
+  "0x27cac8": {
+   "name": "g_ObjectTable",
+   "why": "the object pool Obj_FromHandle and Obj_ToHandle index; 988 data references"
+  },
+  "0x287da0": {
+   "name": "g_PlayerFlightRow",
+   "why": "the PL_PARAM row of the aircraft being flown -- Aircraft_Load caches object+600 here and Player_FlightFSM hands it to every stage of the update"
+  },
+  "0x2879c0": {
+   "name": "g_PlayerAircraft",
+   "why": "the player aircraft object; its copy of the PL_PARAM row lives at +600 and the pointer to it at +992"
+  },
+  "0x27fe34": {
+   "name": "g_HangarPlParamRows",
+   "why": "the hangar own cached Res_GetByName(PL_PARAM.PRM) + 4, separate from the one Wpn_CacheParamTables keeps"
+  },
+  "0x27fe30": {
+   "name": "g_HangarTpParamRows",
+   "why": "the hangar own cached Res_GetByName(TP_PARAM.PRM) + 4, separate from g_TpParamRows at 0x295a98"
+  },
+  "0x2879c4": {
+   "name": "g_PlayerBlendTable",
+   "why": "the FIG%02d.MPD control-surface mixer for the aircraft being flown (sub_69F34)"
+  }
+ }
+}

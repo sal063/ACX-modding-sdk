@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+build/
+*.exe
+
+# Extracted from the game binary rather than authored here, so it stays local.
+# Regenerate with acx_sdk/ida_export.py.
+acx_sdk/acx_strings.json
+
+# Scratch output
+out/
+*.acxm

@@ -1,0 +1,32 @@
+# MODEL.PRM -- the model container manifest.
+#
+# No count word: 135 names of 8 bytes.  NPCOBJ.OMD section 0's byte at +0x02
+# indexes into here, and what the name means depends on the index:
+#
+#   index >= 40   the name IS the container: FLY##, GRD##, SEA##, SPE0# under
+#                 MAIN/SYS/WEAPON/.  The Gleipnir is SPE00, index 129.
+#   index < 40    the player-class fighters FIG00..FIG39, which share one mesh
+#                 container OTHR%02d plus four colour variants OT%02dC0..C3.
+#                 Which colour is picked comes from the placement's +0x02 --
+#                 the same byte that holds the side -- so a fighter is painted
+#                 according to whose it is.
+#   index 255     no model. The invisible objects: mission cores, trigger
+#                 volumes, and the hit boxes around large units.
+
+record  = "MODEL.PRM"
+title   = "Model names"
+region  = "MAIN/MISSION.bin"
+stride  = 8
+header  = 0
+float_block = 0
+live = "inplace"
+live_note = "Read when the mission loader resolves a placement to a container."
+list_view = true
+
+[[field]]
+off = 0
+type = "str"
+len = 8
+name = "container"
+note = "8-byte NUL-padded ASCII container name, resolved by sub_162EF4"
+traced = true

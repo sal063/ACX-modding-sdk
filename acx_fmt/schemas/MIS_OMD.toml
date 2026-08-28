@@ -1,0 +1,1815 @@
+# MIS.OMD -- what wins a mission, what loses it, and the script between.
+#
+# 57 sections in three groups.  Layout from docs/formats/mission-data.md, read
+# out of EBOOT.elf and checked against all 65 missions.
+#
+#   0        mission settings, one 28-byte record
+#   2, 3     clear conditions, phase 0 and phase 2
+#   4, 5     fail conditions, phase 0 and phase 2
+#   12-44    action parameter tables, one per action opcode (12 + opcode)
+#   45-56    trigger tables, one per trigger kind
+#
+# The script's entire persistent state is two globals: a 32-bit flag word and
+# an array of s16 counters.  The clear and fail conditions read that same
+# counter array, which is why "counter n reaches m" is the shape of nearly
+# every objective in the game.
+
+record  = "MIS.OMD"
+aliases = ["MINIMIS.OMD"]
+title   = "Mission rules"
+kind    = "sections"
+live    = "reopen"
+live_note = "Read when the mission loads, so an edit applies on the next load."
+
+# ---------------------------------------------------------------- settings
+
+[[section]]
+index = 0
+name = "settings"
+stride = 28
+note = "one record. sub_157664 builds the out-of-bounds box from the size and centre here; sub_161218 uses the event frame as a one-shot"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = ""
+note = "0 in every mission"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "two_phase"
+note = "0 = one phase, 1 = advance to a second phase. 56 missions are one phase, 9 are two"
+traced = true
+
+[[section.field]]
+off = 2
+type = "u8"
+name = ""
+note = "10 in every mission"
+traced = false
+
+[[section.field]]
+off = 3
+type = "u8"
+name = ""
+note = "100 everywhere except MS00_32, which has 0"
+traced = false
+
+[[section.field]]
+off = 4
+type = "u32"
+name = "time_limit"
+note = "frames, and a frame is 1/30 s -- sub_15A64C case 6 compares elapsed against 30 * threshold, and MS00_07's 480-second clear carries exactly 14400. Shipped values run 14400..36000, always a multiple of 1800"
+traced = true
+scale = 0.0333333333
+unit = "s"
+
+[[section.field]]
+off = 8
+type = "f32"
+name = "area_width"
+note = "sub_157664: half = size / 2 + 10240, and the box is centre +/- half"
+traced = true
+
+[[section.field]]
+off = 12
+type = "f32"
+name = "area_depth"
+note = "equal to the width in every mission"
+traced = true
+
+[[section.field]]
+off = 16
+type = "f32"
+name = "area_centre_x"
+note = "in placement coordinates; the runtime centres on a world origin of 262144 but placements are stored relative to it"
+traced = true
+
+[[section.field]]
+off = 20
+type = "f32"
+name = "area_centre_z"
+note = "the other half of the centre pair"
+traced = true
+
+[[section.field]]
+off = 24
+type = "s16"
+name = "event_frame"
+note = "60 or 96; a one-shot -- when the clock reaches it sub_161218 calls sub_9524(config, 0) and clears state bit 0x80. Not a second time limit"
+traced = true
+
+[[section.field]]
+off = 26
+type = "s16"
+name = "param26"
+note = "always a multiple of 30"
+traced = false
+
+[[section]]
+index = 1
+name = "unused1"
+
+# ---------------------------------------------------------------- objectives
+# Sections 2-5 share one 24-byte record.  sub_160CC0 is the phase machine; it
+# hands sub_15A64C (clear) and sub_15A9B0 (fail) the record count of one fixed
+# section each.
+
+[[section]]
+index = 2
+name = "clear_phase0"
+stride = 24
+note = "sub_15A64C(.., *(s16*)(cfg+12), difficulty). Kinds in use across the disc: 0x20 1x3 2x1 4x41 6x1"
+
+[[section.field]]
+off = 0
+type = "u16"
+name = "kind"
+note = "0 terminator (aborts the walk and reports not-clear), 1 score reaches threshold, 2 calls sub_11DA18 and drops the answer, 3 player reaches an area (x,z,radius at +4/+8/+12 each scaled by 5.12), 4 counter >= threshold, 5 counter <= threshold, 6 survive (threshold is seconds)"
+traced = true
+
+[[section.field]]
+off = 2
+type = "u16"
+name = "counter"
+note = "which s16 counter this reads; indices 0..23 are used. Unused by kinds that do not read a counter"
+traced = true
+
+[[section.field]]
+off = 4
+type = "s32"
+name = "threshold_easy"
+note = "the threshold, indexed by difficulty. Only 16 records on the disc vary across the four slots and every one is a kind-1 failure, which never reads the threshold -- so the per-difficulty design was built and never used. Keep all four in step"
+traced = true
+
+[[section.field]]
+off = 8
+type = "s32"
+name = "threshold_normal"
+note = "see threshold_easy: keep all four equal"
+traced = true
+
+[[section.field]]
+off = 12
+type = "s32"
+name = "threshold_hard"
+note = "see threshold_easy: keep all four equal"
+traced = true
+
+[[section.field]]
+off = 16
+type = "s32"
+name = "threshold_ace"
+note = "see threshold_easy: keep all four equal"
+traced = true
+
+[[section.field]]
+off = 20
+type = "u16"
+name = "result_delay"
+note = "failures only: how long the result screen is held back. sub_15A9B0 uses delay + 40 frames, or 180 when it is zero. Shipped values are multiples of 30"
+traced = true
+
+[[section.field]]
+off = 22
+type = "u16"
+name = ""
+note = "0 in every record"
+traced = false
+
+[[section]]
+index = 3
+like = 2
+name = "clear_phase2"
+stride = 24
+note = "same record as section 2. Kinds in use: 0x51 4x14"
+
+[[section]]
+index = 4
+like = 2
+name = "fail_phase0"
+stride = 24
+note = "sub_15A9B0. Kinds: 0 terminator, 1 destroyed/out-of-bounds/out-of-time, 2 player destroyed, 3 player leaves the area, 4 time runs out, 5 counter >= threshold, 6 counter <= threshold. In use: 0x9 1x55 2x1 3x1 5x29"
+
+[[section]]
+index = 5
+like = 2
+name = "fail_phase2"
+stride = 24
+note = "same record as section 4. Kinds in use: 0x50 1x15 5x8"
+
+# ---------------------------------------------------------------- actions
+# sub_15D6D4 is a 33-case switch: opcode k reads section 12 + k at
+# base + stride * param.  Both the stride and every field offset below
+# are that function's own arithmetic.  Opcode 34 is the sentinel for
+# 'this branch does nothing'.
+
+[[section]]
+index = 12
+name = "act00"
+stride = 4
+note = "opcode 0x00: sub_15BBE0(rec[0], rec[1], rec[2], rec[3])"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "a"
+note = "sub_15BBE0 argument 0"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "b"
+note = ""
+traced = false
+
+[[section.field]]
+off = 2
+type = "u8"
+name = "c"
+note = ""
+traced = false
+
+[[section.field]]
+off = 3
+type = "u8"
+name = "d"
+note = ""
+traced = false
+
+[[section]]
+index = 13
+name = "act01_message_list"
+stride = 20
+note = "opcode 0x01: sub_15BC5C plays a LIST of radio lines -- up to sixteen message ids at +4, stopping at the first 0xFF, each handed to sub_131F8C with the same layout arguments as opcode 0x02"
+
+[[section.field]]
+off = 0
+type = "s8"
+name = "speaker"
+note = "first argument to sub_131F8C"
+traced = true
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "channel"
+note = "second argument to sub_131F8C"
+traced = true
+
+[[section.field]]
+off = 2
+type = "u8"
+name = "clear_first"
+note = "1 calls sub_1303A0 before playing"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+count = 16
+name = "ids"
+note = "up to sixteen message ids, terminated by 0xFF"
+traced = true
+
+[[section]]
+index = 14
+name = "act02_message_range"
+stride = 8
+note = "opcode 0x02: sub_15BD38 plays a RANGE of radio lines, first..last inclusive, through sub_131F8C"
+
+[[section.field]]
+off = 0
+type = "s8"
+name = "speaker"
+note = "first argument to sub_131F8C"
+traced = true
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "channel"
+note = "second argument to sub_131F8C"
+traced = true
+
+[[section.field]]
+off = 2
+type = "u8"
+name = "first"
+note = "first message id in the range"
+traced = true
+
+[[section.field]]
+off = 3
+type = "u8"
+name = "last"
+note = "last message id, inclusive"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "clear_first"
+note = "1 calls sub_1303A0 before playing"
+traced = true
+
+[[section]]
+index = 15
+name = "act03"
+stride = 20
+note = "opcode 0x03: sub_15BDF0(rec)"
+
+[[section]]
+index = 16
+name = "act04_spawn"
+stride = 4
+note = "opcode 0x04: sub_15C4F0(rec[0])"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "OBJ.OMD section 0 index to spawn"
+traced = true
+
+[[section]]
+index = 17
+name = "act05_move"
+stride = 16
+note = "opcode 0x05: sub_15C044(rec[0], s16 +2, vector at +4)"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "which object to move"
+traced = true
+
+[[section.field]]
+off = 2
+type = "s16"
+name = "arg"
+note = "second argument to sub_15C044"
+traced = true
+
+[[section.field]]
+off = 4
+type = "f32"
+name = "x"
+note = "destination, assembled by sub_9140"
+traced = true
+
+[[section.field]]
+off = 8
+type = "f32"
+name = "y"
+note = "destination"
+traced = true
+
+[[section.field]]
+off = 12
+type = "f32"
+name = "z"
+note = "destination"
+traced = true
+
+[[section]]
+index = 18
+name = "act06_copy_motion"
+stride = 4
+note = "opcode 0x06: sub_15C7B0(rec[0], rec[1])"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "dst"
+note = "object copied ONTO"
+traced = true
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "src"
+note = "object copied FROM: position, rotation, velocity"
+traced = true
+
+[[section]]
+index = 19
+name = "act07_set_route"
+stride = 4
+note = "opcode 0x07: sub_15C280(rec[0], rec[1])"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "which object"
+traced = true
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "route"
+note = "index into OBJ.OMD section 11"
+traced = true
+
+[[section]]
+index = 20
+name = "act08_restart_route"
+stride = 4
+note = "opcode 0x08: sub_15C3B0(rec[0])"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "restart this object's own route"
+traced = true
+
+[[section]]
+index = 21
+name = "act09_destroy"
+stride = 4
+note = "opcode 0x09: sub_15C5E4(rec[0]): hp := 0, state |= 8"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "the object to destroy"
+traced = true
+
+[[section]]
+index = 22
+name = "act0a_damage"
+stride = 4
+note = "opcode 0x0A: sub_15C6D4(rec[0], s16 +2): hp += delta"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "the object to damage"
+traced = true
+
+[[section.field]]
+off = 2
+type = "s16"
+name = "delta"
+note = "added to hit points; killed at <= 0"
+traced = true
+
+[[section]]
+index = 23
+name = "act0b_counter_add"
+stride = 4
+note = "opcode 0x0B: sub_15C928(rec[0], s16 +2)"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "counter"
+note = "index into the s16 counter array the clear and fail conditions read"
+traced = true
+
+[[section.field]]
+off = 2
+type = "s16"
+name = "value"
+note = "added to the counter"
+traced = true
+
+[[section]]
+index = 24
+name = "act0c_counter_set"
+stride = 4
+note = "opcode 0x0C: sub_15C9A8(rec[0], s16 +2)"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "counter"
+note = "index into the counter array"
+traced = true
+
+[[section.field]]
+off = 2
+type = "s16"
+name = "value"
+note = "assigned to the counter"
+traced = true
+
+[[section]]
+index = 25
+name = "act0d_flag_set"
+stride = 4
+note = "opcode 0x0D: sub_15CA0C(rec[0]): flags |= 1 << bit"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "bit"
+note = "bit in the 32-bit script flag word"
+traced = true
+
+[[section]]
+index = 26
+name = "act0e_flag_clear"
+stride = 4
+note = "opcode 0x0E: sub_15CA5C(rec[0])"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "bit"
+note = "bit in the script flag word"
+traced = true
+
+[[section]]
+index = 27
+name = "act0f_counter_reset"
+stride = 4
+note = "opcode 0x0F: sub_15CAB0(rec[0]): counter := 0 and its flag"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "counter"
+note = "index into the counter array"
+traced = true
+
+[[section]]
+index = 28
+name = "act10"
+stride = 8
+note = "opcode 0x10: sub_15CB1C(s16 +0, rec[2..7])"
+
+[[section.field]]
+off = 0
+type = "s16"
+name = "arg0"
+note = "first argument to sub_15CB1C"
+traced = false
+
+[[section.field]]
+off = 2
+type = "u8"
+name = "a"
+note = ""
+traced = false
+
+[[section.field]]
+off = 3
+type = "u8"
+name = "b"
+note = ""
+traced = false
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "c"
+note = ""
+traced = false
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "d"
+note = ""
+traced = false
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "e"
+note = ""
+traced = false
+
+[[section.field]]
+off = 7
+type = "u8"
+name = "f"
+note = ""
+traced = false
+
+[[section]]
+index = 29
+name = "act11_compare"
+stride = 12
+note = "opcode 0x11: sub_15CBDC(rec[0], s16 +4, rec[6..11])"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "counter"
+note = "the counter to compare"
+traced = true
+
+[[section.field]]
+off = 4
+type = "s16"
+name = "value"
+note = "compared against"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "gt_action"
+note = "action opcode taken when greater"
+traced = true
+
+[[section.field]]
+off = 7
+type = "u8"
+name = "gt_param"
+note = "its parameter record"
+traced = true
+
+[[section.field]]
+off = 8
+type = "u8"
+name = "eq_action"
+note = "action opcode taken when equal"
+traced = true
+
+[[section.field]]
+off = 9
+type = "u8"
+name = "eq_param"
+note = "its parameter record"
+traced = true
+
+[[section.field]]
+off = 10
+type = "u8"
+name = "lt_action"
+note = "action opcode taken when less"
+traced = true
+
+[[section.field]]
+off = 11
+type = "u8"
+name = "lt_param"
+note = "its parameter record"
+traced = true
+
+[[section]]
+index = 30
+name = "act12"
+stride = 12
+note = "opcode 0x12: sub_15CCAC(rec[0], s8 +1, rec[8..11], f32 +4)"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "a"
+note = ""
+traced = false
+
+[[section.field]]
+off = 1
+type = "s8"
+name = "b"
+note = ""
+traced = false
+
+[[section.field]]
+off = 4
+type = "f32"
+name = "value"
+note = ""
+traced = false
+
+[[section.field]]
+off = 8
+type = "u8"
+name = "c"
+note = ""
+traced = false
+
+[[section.field]]
+off = 9
+type = "u8"
+name = "d"
+note = ""
+traced = false
+
+[[section.field]]
+off = 10
+type = "u8"
+name = "e"
+note = ""
+traced = false
+
+[[section.field]]
+off = 11
+type = "u8"
+name = "f"
+note = ""
+traced = false
+
+[[section]]
+index = 31
+name = "act13"
+stride = 8
+note = "opcode 0x13: sub_15CDE8(rec[0..7])"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "b0"
+note = ""
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "b1"
+note = ""
+traced = false
+
+[[section.field]]
+off = 2
+type = "u8"
+name = "b2"
+note = ""
+traced = false
+
+[[section.field]]
+off = 3
+type = "u8"
+name = "b3"
+note = ""
+traced = false
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "b4"
+note = ""
+traced = false
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "b5"
+note = ""
+traced = false
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "b6"
+note = ""
+traced = false
+
+[[section.field]]
+off = 7
+type = "u8"
+name = "b7"
+note = ""
+traced = false
+
+[[section]]
+index = 32
+name = "act14_state_set"
+stride = 8
+note = "opcode 0x14: sub_15CF2C ORs a mask into the object's state word at obj+212 -- the same word trigger section 51 tests"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "which object"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u32"
+name = "mask"
+note = "OR'd into the object's state at obj+212"
+traced = true
+
+[[section]]
+index = 33
+name = "act15_state_clear"
+stride = 8
+note = "opcode 0x15: sub_15CFBC clears a mask from obj+212; the pair of 0x14"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "which object"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u32"
+name = "mask"
+note = "cleared from the object's state at obj+212"
+traced = true
+
+[[section]]
+index = 34
+name = "act16_branch_state"
+stride = 16
+note = "opcode 0x16: sub_15D050 branches on the object's state -- a second nesting action alongside 0x11"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "which object"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u32"
+name = "mask"
+note = "tested against obj+212"
+traced = true
+
+[[section.field]]
+off = 8
+type = "u8"
+name = "set_action"
+note = "opcode taken when state & mask is non-zero"
+traced = true
+
+[[section.field]]
+off = 9
+type = "u8"
+name = "set_param"
+note = "its parameter record"
+traced = true
+
+[[section.field]]
+off = 12
+type = "u8"
+name = "clear_action"
+note = "opcode taken when the mask does not match"
+traced = true
+
+[[section.field]]
+off = 13
+type = "u8"
+name = "clear_param"
+note = "its parameter record"
+traced = true
+
+[[section]]
+index = 35
+name = "act17"
+stride = 4
+note = "opcode 0x17: sub_15D10C(rec)"
+
+[[section]]
+index = 36
+name = "act18_value_add"
+stride = 4
+note = "opcode 0x18: sub_15D1EC adds to the object's value at obj+210 -- the field trigger section 54 tests -- clamped to +/-30000"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "which object"
+traced = true
+
+[[section.field]]
+off = 2
+type = "s16"
+name = "delta"
+note = "added to obj+210, clamped to -30000..30000"
+traced = true
+
+[[section]]
+index = 37
+name = "act19_flag_on"
+stride = 4
+note = "opcode 0x19: sub_15D32C sets bit 0x1000 in the object's field at obj+140"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "which object"
+traced = true
+
+[[section]]
+index = 38
+name = "act1a_flag_off"
+stride = 4
+note = "opcode 0x1A: sub_15D3B4 clears bit 0x1000 at obj+140; the pair of 0x19"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "object"
+note = "which object"
+traced = true
+
+[[section]]
+index = 39
+name = "act1b"
+stride = 12
+note = "opcode 0x1B: sub_15D440(rec)"
+
+[[section]]
+index = 40
+name = "act1c"
+stride = 8
+note = "opcode 0x1C: sub_15D554(rec)"
+
+[[section]]
+index = 41
+name = "act1d_rearm_batch"
+stride = 12
+note = "opcode 0x1D: sub_16091C re-arms up to four triggers -- four (section, index, group) triples, stopping at the first whose section is 12"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "section0"
+note = "0..11 selects trigger section 45..56; 12 ends the list"
+traced = true
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "index0"
+note = "which matching record"
+traced = true
+
+[[section.field]]
+off = 2
+type = "u8"
+name = "group0"
+note = "matched against the record's byte at +4"
+traced = true
+
+[[section.field]]
+off = 3
+type = "u8"
+name = "section1"
+note = "second triple"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "index1"
+note = ""
+traced = false
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "group1"
+note = ""
+traced = false
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "section2"
+note = "third triple"
+traced = true
+
+[[section.field]]
+off = 7
+type = "u8"
+name = "index2"
+note = ""
+traced = false
+
+[[section.field]]
+off = 8
+type = "u8"
+name = "group2"
+note = ""
+traced = false
+
+[[section.field]]
+off = 9
+type = "u8"
+name = "section3"
+note = "fourth triple"
+traced = true
+
+[[section.field]]
+off = 10
+type = "u8"
+name = "index3"
+note = ""
+traced = false
+
+[[section.field]]
+off = 11
+type = "u8"
+name = "group3"
+note = ""
+traced = false
+
+[[section]]
+index = 42
+name = "act1e_rearm"
+stride = 8
+note = "opcode 0x1E: sub_160A64 re-arms one trigger through sub_160714(section, index, group), conditionally on two comparisons"
+
+[[section.field]]
+off = 0
+type = "s8"
+name = "state_match"
+note = "compared against byte_2A09C8"
+traced = true
+
+[[section.field]]
+off = 1
+type = "s8"
+name = "difficulty_match"
+note = "compared against the configured difficulty"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "index"
+note = "second argument to sub_160714"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "section"
+note = "0..11 selects trigger section 45..56"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "group"
+note = "matched against the record's byte at +4"
+traced = true
+
+[[section]]
+index = 43
+name = "act1f"
+stride = 4
+note = "opcode 0x1F: sub_160B18(rec)"
+
+[[section]]
+index = 44
+name = "act20_presentation"
+stride = 4
+note = "opcode 0x20: sub_15D630 selects a presentation variant. -1 clears mission state bits 16 and 17, 0 sets bit 16, 1 sets bit 17"
+
+[[section.field]]
+off = 0
+type = "s8"
+name = "mode"
+note = "-1 clears, 0 sets bit 16, 1 sets bit 17"
+traced = true
+
+[[section]]
+index = 45
+name = "trig_at_frame"
+stride = 12
+note = "sub_15E0E4: the clock reaches the s16 at +8"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "action"
+note = "action opcode; 34 means nothing"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "action_param"
+note = "record index in section 12+opcode"
+traced = true
+
+[[section.field]]
+off = 8
+type = "s16"
+name = "frame"
+note = "the frame to fire on. NOTE: an s16, not the u32 docs/formats/mission-data.md says"
+traced = true
+
+[[section]]
+index = 46
+name = "trig_destroyed"
+stride = 8
+note = "sub_15E740, pushed by sub_15E80C from the death path sub_D2970 rather than polled. 554 records use it"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "cleared by the re-arm action; never set here, because an object dies once"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "group"
+note = "matched by the re-arm action; not a phase here"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "object"
+note = "the object id whose destruction fires this"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "action"
+note = "action opcode"
+traced = true
+
+[[section.field]]
+off = 7
+type = "u8"
+name = "action_param"
+note = "record index in section 12+opcode"
+traced = true
+
+[[section]]
+index = 47
+name = "trig_timer"
+stride = 12
+note = "sub_15E4CC: script timer rec[5] reaches the s16 at +8"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "timer"
+note = "which script timer"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "action"
+note = "action opcode"
+traced = true
+
+[[section.field]]
+off = 7
+type = "u8"
+name = "action_param"
+note = "record index"
+traced = true
+
+[[section.field]]
+off = 8
+type = "s16"
+name = "value"
+note = "the value the timer must reach"
+traced = true
+
+[[section]]
+index = 48
+name = "trig_player_near"
+stride = 20
+note = "sub_15EA9C -> sub_15E84C(rec[5], the pair at +8, f32 +16)"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "object"
+note = "the object the player must approach"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "action"
+note = "action opcode"
+traced = true
+
+[[section.field]]
+off = 7
+type = "u8"
+name = "action_param"
+note = "record index"
+traced = true
+
+[[section.field]]
+off = 8
+type = "f32"
+name = "a"
+note = "first of the pair sub_15E84C takes"
+traced = true
+
+[[section.field]]
+off = 12
+type = "f32"
+name = "b"
+note = "second of the pair"
+traced = true
+
+[[section.field]]
+off = 16
+type = "f32"
+name = "radius"
+note = "the distance argument"
+traced = true
+
+[[section]]
+index = 49
+name = "trig_objects_near"
+stride = 16
+note = "sub_15EEEC -> sub_15EC7C(rec[5], rec[6], f32 +12)"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "object_a"
+note = "first object"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "object_b"
+note = "second object"
+traced = true
+
+[[section.field]]
+off = 8
+type = "u8"
+name = "action"
+note = "action opcode"
+traced = true
+
+[[section.field]]
+off = 9
+type = "u8"
+name = "action_param"
+note = "record index"
+traced = true
+
+[[section.field]]
+off = 12
+type = "f32"
+name = "distance"
+note = "how close they must be"
+traced = true
+
+[[section]]
+index = 50
+name = "trig_altitude"
+stride = 16
+note = "sub_15F244 -> sub_15F04C(rec[5], s8 rec[6], f32 +8). Two slots: if/else on the comparison"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "object"
+note = "the object tested"
+traced = true
+
+[[section.field]]
+off = 6
+type = "s8"
+name = "axis"
+note = "which axis"
+traced = true
+
+[[section.field]]
+off = 8
+type = "f32"
+name = "value"
+note = "compared against"
+traced = true
+
+[[section.field]]
+off = 12
+type = "u8"
+name = "else_action"
+note = "taken when the test returns 0"
+traced = true
+
+[[section.field]]
+off = 13
+type = "u8"
+name = "else_param"
+note = "record index"
+traced = true
+
+[[section.field]]
+off = 14
+type = "u8"
+name = "then_action"
+note = "taken when the test returns 1"
+traced = true
+
+[[section.field]]
+off = 15
+type = "u8"
+name = "then_param"
+note = "record index"
+traced = true
+
+[[section]]
+index = 51
+name = "trig_object_state"
+stride = 12
+note = "sub_15F534: the object's state word at obj+212 masked by the u32 at +8"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "object"
+note = "the object tested"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "action"
+note = "action opcode"
+traced = true
+
+[[section.field]]
+off = 7
+type = "u8"
+name = "action_param"
+note = "record index"
+traced = true
+
+[[section.field]]
+off = 8
+type = "u32"
+name = "mask"
+note = "fires when state & mask is non-zero"
+traced = true
+
+[[section]]
+index = 52
+name = "trig_state_and"
+stride = 20
+note = "sub_15F7F0: BOTH objects must match their masks"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "object_a"
+note = "first object"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "object_b"
+note = "second object"
+traced = true
+
+[[section.field]]
+off = 8
+type = "u32"
+name = "mask_a"
+note = "mask for object_a's state at +212"
+traced = true
+
+[[section.field]]
+off = 12
+type = "u32"
+name = "mask_b"
+note = "mask for object_b"
+traced = true
+
+[[section.field]]
+off = 16
+type = "u8"
+name = "action"
+note = "action opcode"
+traced = true
+
+[[section.field]]
+off = 17
+type = "u8"
+name = "action_param"
+note = "record index"
+traced = true
+
+[[section]]
+index = 53
+name = "trig_state_or"
+stride = 20
+note = "sub_15FB38: EITHER object may match its mask"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "object_a"
+note = "first object"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "object_b"
+note = "second object"
+traced = true
+
+[[section.field]]
+off = 8
+type = "u32"
+name = "mask_a"
+note = "mask for object_a"
+traced = true
+
+[[section.field]]
+off = 12
+type = "u32"
+name = "mask_b"
+note = "mask for object_b"
+traced = true
+
+[[section.field]]
+off = 16
+type = "u8"
+name = "action"
+note = "action opcode"
+traced = true
+
+[[section.field]]
+off = 17
+type = "u8"
+name = "action_param"
+note = "record index"
+traced = true
+
+[[section]]
+index = 54
+name = "trig_object_value"
+stride = 12
+note = "sub_15FE88: the object's field at obj+210 equals the s16 at +8"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 6
+type = "u8"
+name = "object"
+note = "the object tested"
+traced = true
+
+[[section.field]]
+off = 8
+type = "s16"
+name = "value"
+note = "compared for equality"
+traced = true
+
+[[section.field]]
+off = 10
+type = "u8"
+name = "action"
+note = "action opcode"
+traced = true
+
+[[section.field]]
+off = 11
+type = "u8"
+name = "action_param"
+note = "record index"
+traced = true
+
+[[section]]
+index = 55
+name = "trig_object_hp"
+stride = 12
+note = "sub_160140: the object's hit points at obj+176 against the s16 at +6. Two slots: if/else"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 5
+type = "u8"
+name = "object"
+note = "the object tested"
+traced = true
+
+[[section.field]]
+off = 6
+type = "s16"
+name = "threshold"
+note = "hit points compared against"
+traced = true
+
+[[section.field]]
+off = 8
+type = "u8"
+name = "ge_action"
+note = "taken when hp >= threshold"
+traced = true
+
+[[section.field]]
+off = 9
+type = "u8"
+name = "ge_param"
+note = "record index"
+traced = true
+
+[[section.field]]
+off = 10
+type = "u8"
+name = "lt_action"
+note = "taken when hp < threshold"
+traced = true
+
+[[section.field]]
+off = 11
+type = "u8"
+name = "lt_param"
+note = "record index"
+traced = true
+
+[[section]]
+index = 56
+name = "trig_difficulty"
+stride = 12
+note = "sub_1604C4: the configured difficulty against the s16 at +6. Two slots: if/else"
+
+[[section.field]]
+off = 0
+type = "u8"
+name = "flags"
+note = "record flags"
+traced = false
+
+[[section.field]]
+off = 1
+type = "u8"
+name = "fired"
+note = "set when the rule runs; cleared by the re-arm action sub_160714"
+traced = true
+
+[[section.field]]
+off = 4
+type = "u8"
+name = "phase"
+note = "sub_15DEE8: 0 always, 1 not in phase 2, 2 phase 2 only, 3 any, 4 phase 3 late"
+traced = true
+
+[[section.field]]
+off = 6
+type = "s16"
+name = "threshold"
+note = "difficulty compared against"
+traced = true
+
+[[section.field]]
+off = 8
+type = "u8"
+name = "ge_action"
+note = "taken when difficulty >= threshold"
+traced = true
+
+[[section.field]]
+off = 9
+type = "u8"
+name = "ge_param"
+note = "record index"
+traced = true
+
+[[section.field]]
+off = 10
+type = "u8"
+name = "lt_action"
+note = "taken when difficulty < threshold"
+traced = true
+
+[[section.field]]
+off = 11
+type = "u8"
+name = "lt_param"
+note = "record index"
+traced = true

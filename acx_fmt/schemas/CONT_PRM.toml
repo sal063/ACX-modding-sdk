@@ -1,0 +1,27 @@
+# CONT.PRM -- the display names the HUD shows for a unit.
+#
+# No count word: 354 entries of 32-byte NUL-padded ASCII, then 12 bytes of
+# slack.  Seven copies, one per language container, and identical between them
+# because these names are not translated.
+#
+# NPCOBJ.OMD section 0's u16 at +0x00 indexes straight into here -- no offset
+# and no second indirection.  Entry 281 is F-22 and sits beside model FIG02;
+# entry 36 is F-4E beside FIG11.
+
+record  = "CONT.PRM"
+title   = "Unit names"
+region  = "MAIN/SYS/MSNAMEEN.bin"
+stride  = 32
+header  = 0
+float_block = 0
+live = "inplace"
+live_note = "Read by the HUD when it needs a name."
+list_view = true
+
+[[field]]
+off = 0
+type = "str"
+len = 32
+name = "name"
+note = "NUL-padded ASCII; indexed directly by NPCOBJ.OMD section 0 +0x00"
+traced = true

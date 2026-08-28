@@ -1,0 +1,1239 @@
+# PL_PARAM.PRM -- the aircraft table.
+#
+# 42 rows of 392 bytes: 40 aircraft, then row 40 (the parts system per-field
+# CEILING) and row 41 (its FLOOR).  sub_678A0 clamps every field a fitted part
+# touches between those two rows, in that order.
+#
+# The 392 bytes are 72 floats -- the flight model, the gun mount and the hit
+# points -- followed by an integer tail: durability, loadout, price, bars.
+#
+# HOW THE FLIGHT MODEL IS REACHED
+# -------------------------------
+# Aircraft_Load (sub_69BD8) copies row i to object+600 and caches that address
+# at object+992; Player_FlightFSM (sub_63ADC) also keeps it in the global
+# dword_287DA0 and hands it to every stage of the update as its third argument.
+# So "who reads this float" is answerable, and every field below marked
+# `traced` names the function that reads it.
+#
+# A field marked `traced = false` in the flight block has NO reader at all.
+# That is a measurement, not a shrug: the pointer was propagated from all five
+# ways the engine reaches a row -- object+992, dword_287DA0, the static copy
+# unk_287C18 that the replay path fills, the cached dword_27FE34 the hangar
+# uses, and any register produced by `table + 392*i` -- through the whole call
+# graph, recording every load and store off it.  Nothing touches those
+# offsets, and sub_678A0 does not clamp them either, so no fitted part moves
+# them.
+#
+# UNITS, measured rather than assumed (docs/formats/PRM.md, datatables.h)
+#   one speed unit  = 43.2 km/h
+#   one world unit  = 0.2 m
+#   angles are radians unless the note says degrees
+#   rates are per frame at 60 Hz, scaled by g_ft_delta_60HzTicks
+#
+# THE CONTROL PIPELINE, so the rate/response/damping triples make sense.
+# Each axis runs the same three-stage filter, the middle one being sub_77998:
+#
+#     target  = stick * authority * rate
+#     current = approach(current, target, response, damping)
+#     delta   = (current - coupling * flow_angle) * dt
+#
+# `authority` is object+212, which sub_6E6AC builds out of the speed and the
+# +44 / +48 / +52 fields; `response` divides the target to give the approach
+# step, so LARGER IS SLOWER; `damping` is the fraction of the overshoot shed
+# per frame.  Pitch is sub_6DA4C, yaw sub_6E11C, roll sub_6E2AC, and sub_6DE90
+# is the assisted-control alternative that replaces the last two.
+
+record = "PL_PARAM.PRM"
+title  = "Aircraft"
+region = "MAIN.bin"
+stride = 392
+header = 4
+float_block = 288
+live = "copy"
+live_note = "Aircraft_Load copies the row to object+600 and folds the fitted parts into it, so edits go to the table and to the aircraft in the air."
+
+# ---- Speed envelope --------------------------------------------
+
+[[field]]
+off = 0
+type = "f32"
+name = "alt_best_speed"
+note = "the altitude top speed peaks at (sub_6E3C8)"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Speed envelope"
+
+[[field]]
+off = 4
+type = "f32"
+name = "alt_ceiling"
+note = "the altitude top speed falls off towards; 52,500 = 10.5 km (sub_6E3C8)"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Speed envelope"
+
+[[field]]
+off = 8
+type = "f32"
+name = "vmax_at_best_alt"
+note = "top speed at alt_best_speed; Fenrir 4,223 km/h (sub_6E3C8)"
+traced = true
+scale = 43.2
+unit = "km/h"
+group = "Speed envelope"
+
+[[field]]
+off = 12
+type = "f32"
+name = "vmax_at_ceiling"
+note = "top speed at alt_ceiling (sub_6E3C8)"
+traced = true
+scale = 43.2
+unit = "km/h"
+group = "Speed envelope"
+
+[[field]]
+off = 16
+type = "f32"
+name = "vmax_sea_level"
+note = "top speed at Y=0 (sub_6E3C8)"
+traced = true
+scale = 43.2
+unit = "km/h"
+group = "Speed envelope"
+
+[[field]]
+off = 20
+type = "f32"
+name = "vmin_sea_level"
+note = "stall speed at Y=0; below it the aircraft sinks at the full rate (sub_6E3C8 writes it to object+172, sub_70EA0 is the sink)"
+traced = true
+scale = 43.2
+unit = "km/h"
+group = "Speed envelope"
+
+[[field]]
+off = 24
+type = "f32"
+name = "vsettle_sea_level"
+note = "the speed at Y=0 above which the aircraft stops sinking and below which drag no longer pulls it back. sub_6E364 interpolates +24 -> +32 by altitude into object+176; sub_70EA0 uses that as the top of the sink ramp and sub_6E9EC as the accelerate/decelerate crossover. 13.8889 = exactly 600 km/h on all 42 rows, and the free-flight override sub_69AA8 writes 10.416667 = 450 km/h here against 800 for vmax and 150 for vmin, which is what identifies it"
+traced = true
+scale = 43.2
+unit = "km/h"
+group = "Speed envelope"
+
+[[field]]
+off = 28
+type = "f32"
+name = "alt_speed_ref"
+note = "the altitude v_at_alt_ref applies at (sub_6E3C8, sub_6E364)"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Speed envelope"
+
+[[field]]
+off = 32
+type = "f32"
+name = "v_at_alt_ref"
+note = "stall speed AND settle speed at alt_speed_ref -- both curves converge here (sub_6E3C8, sub_6E364)"
+traced = true
+scale = 43.2
+unit = "km/h"
+group = "Speed envelope"
+
+# ---- Thrust and drag -------------------------------------------
+
+[[field]]
+off = 36
+type = "f32"
+name = "thrust"
+note = "military power; the afterburner blend at object+188 doubles it (Player_SpeedIntegrator, sub_6E9EC)"
+traced = true
+group = "Thrust and drag"
+
+[[field]]
+off = 40
+type = "f32"
+name = "drag_brake"
+note = "deceleration, x2.5; the airbrake blend at object+192 doubles it (sub_6E9EC)"
+traced = true
+group = "Thrust and drag"
+
+# ---- Control authority -----------------------------------------
+
+[[field]]
+off = 44
+type = "f32"
+name = "authority_margin"
+note = "how far BELOW the stall speed the control-authority ramp starts, and the same margin in the low-speed acceleration term: object+204 = clamp01((v - (vmin - this)) / this) (sub_6E6AC, sub_6E9EC). 1.1574 = exactly 50 km/h on all 42 rows"
+traced = true
+scale = 43.2
+unit = "km/h"
+group = "Control authority"
+
+[[field]]
+off = 48
+type = "f32"
+name = "authority_ramp"
+note = "the speed span above the stall speed over which control authority ramps 0 -> 1: object+208 = clamp01((v - vmin) / this) (sub_6E6AC). SMALLER IS BETTER -- full control sooner. The parts agree: Air Gripper takes 0.4 off it, Thornback Fin adds"
+traced = true
+scale = 43.2
+unit = "km/h"
+group = "Control authority"
+
+[[field]]
+off = 52
+type = "f32"
+name = "slow_authority_bonus"
+note = "extra authority near the stall speed or near the ground: object+212 = (max(stallness, groundness) * this + 1) * object+208 (sub_6E6AC). 0.4 on all 42 rows"
+traced = true
+group = "Control authority"
+
+# ---- Pitch -----------------------------------------------------
+
+[[field]]
+off = 56
+type = "f32"
+name = "pitch_rate"
+note = "pitch rate per unit of stick and authority (sub_6DA4C). sub_6E9EC divides the live pitch rate by this to get the 0..1 G bucket that drives the stall accumulator, sub_4A2C4 divides the replay rate by it the same way, and the free-flight override sub_69AA8 halves it"
+traced = true
+group = "Pitch"
+
+[[field]]
+off = 60
+type = "f32"
+name = "pitch_down_scale"
+note = "the negative half of the pitch axis is multiplied by this, so pushing over is weaker than pulling (sub_6DA4C). 0.36..1.14"
+traced = true
+group = "Pitch"
+
+[[field]]
+off = 64
+type = "f32"
+name = "pitch_response"
+note = "pitch approach constant -- sub_77998 steps by target/this per frame, so LARGER IS SLOWER (sub_6DA4C, sub_6DE90)"
+traced = true
+group = "Pitch"
+
+[[field]]
+off = 68
+type = "f32"
+name = "pitch_damping"
+note = "fraction of the pitch-rate overshoot shed per frame (sub_77998 fifth argument, from sub_6DA4C)"
+traced = true
+group = "Pitch"
+
+[[field]]
+off = 72
+type = "f32"
+name = "aoa_align_rate"
+note = "how fast the nose swings onto the velocity vector in the pitch plane -- the weathervane term. sub_70AAC rotates by this * dt * angle of attack (object+240)"
+traced = true
+group = "Pitch"
+
+[[field]]
+off = 76
+type = "f32"
+name = "aoa_pitch_coupling"
+note = "angle of attack fed back into the commanded pitch rate: sub_6DA4C adds stick * this * AoA and then subtracts this * AoA from the frame delta. 0.017453292 = exactly 1 degree, on all 42 rows"
+traced = true
+group = "Pitch"
+
+# ---- Yaw -------------------------------------------------------
+
+[[field]]
+off = 80
+type = "f32"
+name = "yaw_rate"
+note = "yaw rate per unit of rudder and authority; the rudder axis is object+256 and enters as sin(input * PI/2) (sub_6E11C). sub_6DA4C borrows this triple for pitch when the pitch axis carries the AI out-of-band flag, |value| > 6.25"
+traced = true
+group = "Yaw"
+
+[[field]]
+off = 84
+type = "f32"
+name = "yaw_response"
+note = "yaw approach constant; larger is slower (sub_6E11C, sub_76320)"
+traced = true
+group = "Yaw"
+
+[[field]]
+off = 88
+type = "f32"
+name = "yaw_damping"
+note = "fraction of the yaw-rate overshoot shed per frame (sub_6E11C, sub_76320)"
+traced = true
+group = "Yaw"
+
+[[field]]
+off = 92
+type = "f32"
+name = "sideslip_align_rate"
+note = "how fast the nose swings onto the velocity vector in yaw. sub_70AAC rotates by this * dt * sideslip (object+244)"
+traced = true
+group = "Yaw"
+
+[[field]]
+off = 96
+type = "f32"
+name = "sideslip_yaw_coupling"
+note = "sideslip fed back into the commanded yaw rate, the same shape as +76 (sub_6E11C). 0.023271 = exactly 1.3333 degrees, on all 42 rows"
+traced = true
+group = "Yaw"
+
+# ---- Roll ------------------------------------------------------
+
+[[field]]
+off = 100
+type = "f32"
+name = "roll_rate"
+note = "roll rate per unit of stick and authority (sub_6E2AC; sub_6DE90 in assisted control). sub_4A2C4 divides the replay roll rate by it, and the free-flight override sub_69AA8 halves it"
+traced = true
+group = "Roll"
+
+[[field]]
+off = 104
+type = "f32"
+name = "roll_response"
+note = "roll approach constant; larger is slower (sub_6E2AC, sub_6DE90)"
+traced = true
+group = "Roll"
+
+[[field]]
+off = 108
+type = "f32"
+name = "roll_damping"
+note = "fraction of the roll-rate overshoot shed per frame (sub_6E2AC, sub_6DE90)"
+traced = true
+group = "Roll"
+
+# ---- Turn coupling ---------------------------------------------
+
+[[field]]
+off = 112
+type = "f32"
+name = "turn_response"
+note = "approach constant for the bank-induced turn rate at object+232 (sub_70EA0)"
+traced = true
+group = "Turn coupling"
+
+[[field]]
+off = 116
+type = "f32"
+name = "turn_damping"
+note = "damping for the same (sub_70EA0). 0.1 on all 42 rows"
+traced = true
+group = "Turn coupling"
+
+[[field]]
+off = 120
+type = "f32"
+name = "climb_response"
+note = "approach constant for the bank-induced climb rate at object+236 (sub_70EA0)"
+traced = true
+group = "Turn coupling"
+
+[[field]]
+off = 124
+type = "f32"
+name = "climb_damping"
+note = "damping for the same (sub_70EA0)"
+traced = true
+group = "Turn coupling"
+
+[[field]]
+off = 128
+type = "f32"
+name = "bank_turn_rate"
+note = "how fast a banked aircraft flight path turns -- the lift vector. sub_70EA0 scales it by the bank angle and by (-90deg - pitch)/180deg. The free-flight override sub_69AA8 doubles it"
+traced = true
+group = "Turn coupling"
+
+[[field]]
+off = 132
+type = "f32"
+name = "bank_climb_rate"
+note = "the same for the climb component, scaled by sin(bank) and the authority at object+208 (sub_70EA0). sub_69AA8 doubles it too"
+traced = true
+group = "Turn coupling"
+
+[[field]]
+off = 136
+type = "f32"
+name = "slow_turn_rate"
+note = "extra turn rate as the speed falls: sub_70EA0 adds (1 - object+204) * this to the bank term"
+traced = true
+group = "Turn coupling"
+
+# ---- Unread ----------------------------------------------------
+
+[[field]]
+off = 140
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0 on all 42 rows"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 144
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 20..26"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 148
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 90..135"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 152
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0 on all 42 rows"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 156
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0 except one row at 5"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 160
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures -20..11"
+traced = false
+group = "Unread"
+
+# ---- Gun -------------------------------------------------------
+
+[[field]]
+off = 164
+type = "f32"
+name = "gun_muzzle_x"
+note = "gun muzzle position in model space, x. sub_66F20 adds it to the +290 preset and writes the result to object+480; sub_74170 spawns the tracer there. z is negative because the nose is -Z"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Gun"
+
+[[field]]
+off = 168
+type = "f32"
+name = "gun_muzzle_y"
+note = "gun muzzle position in model space, y. sub_66F20 adds it to the +290 preset and writes the result to object+480; sub_74170 spawns the tracer there. z is negative because the nose is -Z"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Gun"
+
+[[field]]
+off = 172
+type = "f32"
+name = "gun_muzzle_z"
+note = "gun muzzle position in model space, z. sub_66F20 adds it to the +290 preset and writes the result to object+480; sub_74170 spawns the tracer there. z is negative because the nose is -Z"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Gun"
+
+# ---- Unread ----------------------------------------------------
+
+[[field]]
+off = 176
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0.2..0.8, and exactly the negative of +180"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 180
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures the negative of +176"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 184
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 125..150"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 188
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0 except one row at 7"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 192
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures -20 on all but one row"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 196
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0..67"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 200
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0..52"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 204
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0..50"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 208
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0 on all 42 rows"
+traced = false
+group = "Unread"
+
+[[field]]
+off = 212
+type = "f32"
+name = ""
+note = "no reader anywhere -- the propagation from object+992, dword_287DA0, unk_287C18, dword_27FE34 and every table + 392*i reaches no instruction that touches this offset, and sub_678A0 does not clamp it either; measures 0 on all 42 rows"
+traced = false
+group = "Unread"
+
+# ---- Hit points ------------------------------------------------
+
+[[field]]
+off = 216
+type = "f32"
+name = "hit_point0_x"
+note = "collision probe 0, x. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 220
+type = "f32"
+name = "hit_point0_y"
+note = "collision probe 0, y. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 224
+type = "f32"
+name = "hit_point0_z"
+note = "collision probe 0, z. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 228
+type = "f32"
+name = "hit_point1_x"
+note = "collision probe 1, x. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 232
+type = "f32"
+name = "hit_point1_y"
+note = "collision probe 1, y. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 236
+type = "f32"
+name = "hit_point1_z"
+note = "collision probe 1, z. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 240
+type = "f32"
+name = "hit_point2_x"
+note = "collision probe 2, x. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 244
+type = "f32"
+name = "hit_point2_y"
+note = "collision probe 2, y. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 248
+type = "f32"
+name = "hit_point2_z"
+note = "collision probe 2, z. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 252
+type = "f32"
+name = "hit_point3_x"
+note = "collision probe 3, x. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 256
+type = "f32"
+name = "hit_point3_y"
+note = "collision probe 3, y. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 260
+type = "f32"
+name = "hit_point3_z"
+note = "collision probe 3, z. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 264
+type = "f32"
+name = "hit_point4_x"
+note = "collision probe 4, x. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 268
+type = "f32"
+name = "hit_point4_y"
+note = "collision probe 4, y. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 272
+type = "f32"
+name = "hit_point4_z"
+note = "collision probe 4, z. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 276
+type = "f32"
+name = "hit_point5_x"
+note = "collision probe 5, x. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 280
+type = "f32"
+name = "hit_point5_y"
+note = "collision probe 5, y. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+[[field]]
+off = 284
+type = "f32"
+name = "hit_point5_z"
+note = "collision probe 5, z. sub_66F20 packs the six of them into object+384 as vec4s and sub_7015C sweeps all six against the world every frame -- this is the hit shape the game flies, not the mesh"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Hit points"
+
+# ---- Airframe --------------------------------------------------
+
+[[field]]
+off = 288
+type = "u16"
+name = "durability"
+note = "hit points; sub_197088 copies it to the spawned object +176, which sub_D2970 treats as HP"
+traced = true
+group = "Airframe"
+
+# ---- Gun -------------------------------------------------------
+
+[[field]]
+off = 290
+type = "u8"
+name = "gun_mount"
+note = "gun muzzle preset, 0..8. sub_66F20 picks one of six built-in mount vectors by this index and adds the +164 offset. Presets 7 and 8 are TWIN cannon: sub_74170 alternates a second barrel at (+6.3, -12, -18) and (+16.5, -5.6, -18), and sub_4F1E4 range-checks the pair as (this - 7) < 2"
+traced = true
+group = "Gun"
+
+[[field]]
+off = 291
+type = "s8"
+name = "gun_effects?"
+note = "0 or 1, and 1 on 39 of the 40 aircraft. Four effect and camera paths gate on it -- sub_49994, sub_102470, sub_7A77C, sub_144534 -- and it is the high byte of the u16 the older docs read at +290"
+traced = false
+group = "Gun"
+
+# ---- Airframe --------------------------------------------------
+
+[[field]]
+off = 292
+type = "f32"
+name = "effect_scale?"
+note = "0.1..3.0 per aircraft, part-modifiable. sub_144534 copies it into an effect record at +0x40, inside the block gated by +291"
+traced = false
+group = "Airframe"
+
+[[field]]
+off = 296
+type = "u8"
+name = "spawn_state"
+note = "0, 25, 40, 50, 60, 70, 85, 90 or 100; sub_197088 copies it to the spawned object type record +23. Part-modifiable"
+traced = true
+group = "Airframe"
+
+[[field]]
+off = 297
+type = "s8"
+name = "special_flag"
+note = "0 or 1, set on 12 rows. sub_165D1C returns it and sub_162CC draws an extra hangar badge when it is set"
+traced = true
+group = "Airframe"
+
+[[field]]
+off = 298
+type = "u8"
+name = "mount_mode"
+note = "0 or 1: selects which .PMD locator the effect rides. sub_50238 asks the model for MODE0 when it is set and MODE1 when it is clear"
+traced = true
+group = "Airframe"
+
+# ---- Padding ---------------------------------------------------
+
+[[field]]
+off = 299
+type = "u8"
+name = ""
+note = "0 on all 42 rows including both clamp rows, and no reader: the gap between two described fields. Listed so the row is 100% accounted for rather than 98%"
+traced = false
+group = "Padding"
+
+# ---- Airframe --------------------------------------------------
+
+[[field]]
+off = 300
+type = "u32"
+name = "mastery_target"
+note = "NOT the price. sub_1C61C prints 100 * earned / this as the per-aircraft mastery percentage; sub_FF4D4 returns it"
+traced = true
+group = "Airframe"
+
+# ---- Weapons ---------------------------------------------------
+
+[[field]]
+off = 304
+type = "f32"
+name = "lockon_aid_air?"
+note = "1.0 on all 40 aircraft, 3.0 on the ceiling row and 0.3 on the floor row, part-modifiable. sub_7183C loads it into the same pair of slots it then fills with the air-to-air lock-on cone"
+traced = false
+group = "Weapons"
+
+[[field]]
+off = 308
+type = "f32"
+name = "lockon_aid_ground?"
+note = "the air-to-ground twin of +304: same values, same load in sub_7183C"
+traced = false
+group = "Weapons"
+
+# ---- Gun -------------------------------------------------------
+
+[[field]]
+off = 312
+type = "s8"
+name = "gun_weapon_row"
+note = "sub_69BD8 computes 44 * max(-this, ..) + WPN_PRM and stores the result as the aircraft first weapon pointer. -2..2 here, plus or minus 9 on the clamp rows"
+traced = true
+group = "Gun"
+
+# ---- Weapons ---------------------------------------------------
+
+[[field]]
+off = 313
+type = "u8"
+name = "missile_ammo"
+note = "standard missiles carried, 48..84; multiplied by the fitted part factor at TP_PARAM +152, and sub_1AF98 shows the product in the hangar"
+traced = true
+group = "Weapons"
+
+# ---- Gun -------------------------------------------------------
+
+[[field]]
+off = 314
+type = "s8"
+name = "gun_type"
+note = "row index into GUN_PRM.PRM. sub_1A672C computes 8 * this + base + 4; sub_74170 and sub_4E1E0 dispatch on it"
+traced = true
+group = "Gun"
+
+# ---- Padding ---------------------------------------------------
+
+[[field]]
+off = 315
+type = "u8"
+name = ""
+note = "0 on all 42 rows including both clamp rows, and no reader: the gap between two described fields. Listed so the row is 100% accounted for rather than 98%"
+traced = false
+group = "Padding"
+
+# ---- Gun -------------------------------------------------------
+
+[[field]]
+off = 316
+type = "s32"
+name = "gun_rounds"
+note = "cannon rounds, 800 on all 40 aircraft; multiplied by TP_PARAM +156 and shown as hangar gauge 0 (sub_1AF98). sub_BB688 reads only its low byte, which is where the older 32 comes from"
+traced = true
+group = "Gun"
+
+# ---- Weapons ---------------------------------------------------
+
+[[field]]
+off = 320
+type = "u8"
+name = "weapon_slot_0"
+note = "row in WPN_PRM.PRM, 0xFF = empty. The display name is MMES string 384 + this (sub_1AF98)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 321
+type = "s8"
+name = "rounds_slot_0"
+note = "rounds carried in slot 0; multiplied by TP_PARAM +160"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 322
+type = "u8"
+name = "air_to_air_slot_0"
+note = "air-to-air bonus this weapon adds to bar 2. sub_1AF98 adds it to +377 for the hangar bar, sub_162CC adds it for the loadout-suitability message, and sub_7183C turns the sum into the air-to-air lock-on cone, (bar + this) / 20 degrees"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 323
+type = "u8"
+name = "air_to_ground_slot_0"
+note = "air-to-ground bonus this weapon adds to bar 3, the exact twin of +322 (sub_1AF98, sub_162CC, sub_7183C)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 324
+type = "u32"
+name = "price_slot_0"
+note = "what this special weapon costs; 0 in slot 0 on all 40 aircraft, because slot 0 comes with the airframe"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 328
+type = "u8"
+name = "weapon_slot_1"
+note = "row in WPN_PRM.PRM, 0xFF = empty. The display name is MMES string 384 + this (sub_1AF98)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 329
+type = "s8"
+name = "rounds_slot_1"
+note = "rounds carried in slot 1; multiplied by TP_PARAM +164"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 330
+type = "u8"
+name = "air_to_air_slot_1"
+note = "air-to-air bonus this weapon adds to bar 2. sub_1AF98 adds it to +377 for the hangar bar, sub_162CC adds it for the loadout-suitability message, and sub_7183C turns the sum into the air-to-air lock-on cone, (bar + this) / 20 degrees"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 331
+type = "u8"
+name = "air_to_ground_slot_1"
+note = "air-to-ground bonus this weapon adds to bar 3, the exact twin of +330 (sub_1AF98, sub_162CC, sub_7183C)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 332
+type = "u32"
+name = "price_slot_1"
+note = "what this special weapon costs; 0 in slot 0 on all 40 aircraft, because slot 0 comes with the airframe"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 336
+type = "u8"
+name = "weapon_slot_2"
+note = "row in WPN_PRM.PRM, 0xFF = empty. The display name is MMES string 384 + this (sub_1AF98)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 337
+type = "s8"
+name = "rounds_slot_2"
+note = "rounds carried in slot 2; multiplied by TP_PARAM +168"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 338
+type = "u8"
+name = "air_to_air_slot_2"
+note = "air-to-air bonus this weapon adds to bar 2. sub_1AF98 adds it to +377 for the hangar bar, sub_162CC adds it for the loadout-suitability message, and sub_7183C turns the sum into the air-to-air lock-on cone, (bar + this) / 20 degrees"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 339
+type = "u8"
+name = "air_to_ground_slot_2"
+note = "air-to-ground bonus this weapon adds to bar 3, the exact twin of +338 (sub_1AF98, sub_162CC, sub_7183C)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 340
+type = "u32"
+name = "price_slot_2"
+note = "what this special weapon costs; 0 in slot 0 on all 40 aircraft, because slot 0 comes with the airframe"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 344
+type = "u8"
+name = "weapon_slot_3"
+note = "row in WPN_PRM.PRM, 0xFF = empty. The display name is MMES string 384 + this (sub_1AF98)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 345
+type = "s8"
+name = "rounds_slot_3"
+note = "rounds carried in slot 3; multiplied by TP_PARAM +172"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 346
+type = "u8"
+name = "air_to_air_slot_3"
+note = "air-to-air bonus this weapon adds to bar 2. sub_1AF98 adds it to +377 for the hangar bar, sub_162CC adds it for the loadout-suitability message, and sub_7183C turns the sum into the air-to-air lock-on cone, (bar + this) / 20 degrees"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 347
+type = "u8"
+name = "air_to_ground_slot_3"
+note = "air-to-ground bonus this weapon adds to bar 3, the exact twin of +346 (sub_1AF98, sub_162CC, sub_7183C)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 348
+type = "u32"
+name = "price_slot_3"
+note = "what this special weapon costs; 0 in slot 0 on all 40 aircraft, because slot 0 comes with the airframe"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 352
+type = "u8"
+name = "weapon_slot_4"
+note = "row in WPN_PRM.PRM, 0xFF = empty. The display name is MMES string 384 + this (sub_1AF98)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 353
+type = "s8"
+name = "rounds_slot_4"
+note = "rounds carried in slot 4; multiplied by TP_PARAM +176"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 354
+type = "u8"
+name = "air_to_air_slot_4"
+note = "air-to-air bonus this weapon adds to bar 2. sub_1AF98 adds it to +377 for the hangar bar, sub_162CC adds it for the loadout-suitability message, and sub_7183C turns the sum into the air-to-air lock-on cone, (bar + this) / 20 degrees"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 355
+type = "u8"
+name = "air_to_ground_slot_4"
+note = "air-to-ground bonus this weapon adds to bar 3, the exact twin of +354 (sub_1AF98, sub_162CC, sub_7183C)"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 356
+type = "u32"
+name = "price_slot_4"
+note = "what this special weapon costs; 0 in slot 0 on all 40 aircraft, because slot 0 comes with the airframe"
+traced = true
+group = "Weapons"
+
+[[field]]
+off = 360
+type = "u8"
+name = "weapon_slot_5?"
+note = "a SIXTH 8-byte weapon group with exactly the layout of slots 0..4 and clamped by rows 40/41 the same way -- 100 / 100 / 9999999 -- but every loop that walks the slots stops at five (sub_393C4, sub_1AF98, sub_678A0). 29 on all 42 rows"
+traced = false
+group = "Weapons"
+
+[[field]]
+off = 361
+type = "u8"
+name = "rounds_slot_5?"
+note = "99 on every aircraft and on the ceiling row, 0 on the floor row: the same clamp pair slots 0..2 use for their rounds byte. The older docs call this gun rounds; it is the rounds byte of the sixth group"
+traced = false
+group = "Weapons"
+
+[[field]]
+off = 362
+type = "u8"
+name = "air_to_air_slot_5?"
+note = "0 on all 40 aircraft, 100 on the ceiling row: the sixth group air-to-air byte"
+traced = false
+group = "Weapons"
+
+[[field]]
+off = 363
+type = "u8"
+name = "air_to_ground_slot_5?"
+note = "0 on all 40 aircraft, 100 on the ceiling row: the sixth group air-to-ground byte"
+traced = false
+group = "Weapons"
+
+[[field]]
+off = 364
+type = "u32"
+name = "price_slot_5?"
+note = "0 on all 40 aircraft, 9,999,999 on the ceiling row: the sixth group price"
+traced = false
+group = "Weapons"
+
+# ---- Hangar ----------------------------------------------------
+
+[[field]]
+off = 368
+type = "s8"
+name = "hangar_order"
+note = "1..40, -1 on row 40. sub_1C4E8 scans this column for the position it wants and stops at the first -1, which is the only bound on the roster the data controls"
+traced = true
+group = "Hangar"
+
+# ---- Padding ---------------------------------------------------
+
+[[field]]
+off = 369
+type = "u8"
+name = ""
+note = "0 on all 42 rows including both clamp rows, and no reader: the gap between two described fields. Listed so the row is 100% accounted for rather than 98%"
+traced = false
+group = "Padding"
+
+[[field]]
+off = 370
+type = "u8"
+name = ""
+note = "0 on all 42 rows including both clamp rows, and no reader: the gap between two described fields. Listed so the row is 100% accounted for rather than 98%"
+traced = false
+group = "Padding"
+
+[[field]]
+off = 371
+type = "u8"
+name = ""
+note = "0 on all 42 rows including both clamp rows, and no reader: the gap between two described fields. Listed so the row is 100% accounted for rather than 98%"
+traced = false
+group = "Padding"
+
+# ---- Hangar ----------------------------------------------------
+
+[[field]]
+off = 372
+type = "u32"
+name = "price"
+note = "sub_393C4 compares it against the player credits and passes it to the debit call"
+traced = true
+group = "Hangar"
+
+[[field]]
+off = 376
+type = "u8"
+name = "bar_speed"
+note = "hangar bar 1 of 6, labelled by MMES 470; drawn by sub_1AF98"
+traced = true
+group = "Hangar"
+
+[[field]]
+off = 377
+type = "u8"
+name = "bar_air_to_air"
+note = "hangar bar 2 of 6, labelled by MMES 471; drawn by sub_1AF98. Not decoration: sub_7183C turns (this + the equipped weapon +322) into the air-to-air lock-on cone -- bar/20 degrees -- and into the reticle slew rate, and sub_74170 passes it to the gun"
+traced = true
+group = "Hangar"
+
+[[field]]
+off = 378
+type = "u8"
+name = "bar_air_to_ground"
+note = "hangar bar 3 of 6, labelled by MMES 472; drawn by sub_1AF98. The air-to-ground twin: sub_7183C uses (this + the weapon +323) for the ground lock-on cone and slew rate"
+traced = true
+group = "Hangar"
+
+[[field]]
+off = 379
+type = "u8"
+name = "bar_mobility"
+note = "hangar bar 4 of 6, labelled by MMES 473; drawn by sub_1AF98"
+traced = true
+group = "Hangar"
+
+[[field]]
+off = 380
+type = "u8"
+name = "bar_stability"
+note = "hangar bar 5 of 6, labelled by MMES 474; drawn by sub_1AF98"
+traced = true
+group = "Hangar"
+
+[[field]]
+off = 381
+type = "u8"
+name = "bar_defense"
+note = "hangar bar 6 of 6, labelled by MMES 475; drawn by sub_1AF98"
+traced = true
+group = "Hangar"
+
+# ---- Padding ---------------------------------------------------
+
+[[field]]
+off = 382
+type = "u8"
+name = ""
+note = "0 on all 42 rows including both clamp rows, and no reader: the gap between two described fields. Listed so the row is 100% accounted for rather than 98%"
+traced = false
+group = "Padding"
+
+[[field]]
+off = 383
+type = "u8"
+name = ""
+note = "0 on all 42 rows including both clamp rows, and no reader: the gap between two described fields. Listed so the row is 100% accounted for rather than 98%"
+traced = false
+group = "Padding"
+
+# ---- Airframe --------------------------------------------------
+
+[[field]]
+off = 384
+type = "f32"
+name = "ground_clearance"
+note = "how far the wheels sit below the origin; sub_6FBB4 clamps the aircraft Y to terrain + this and casts its clearance ray to this + 1"
+traced = true
+scale = 0.2
+unit = "m"
+group = "Airframe"
+
+[[field]]
+off = 388
+type = "f32"
+name = "centred_stick_deg?"
+note = "an angle in degrees -- 0 on 25 rows, up to 3 on the rest, 45 on the ceiling row. sub_5F098 compares a control value against 0.01 / (this * PI/180) before setting bit 4 of an effect record, so it widens a centred-stick tolerance; the effect it gates was not followed"
+traced = false
+group = "Airframe"

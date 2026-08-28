@@ -1,0 +1,127 @@
+# WND_PRM.PRM -- one row per menu window.
+#
+# Layout from docs/formats/menu-system.md, which derives it by following
+# sub_12E598 (copies a row into a 36-byte parameter block) and sub_12791C
+# (unpacks that into the window object).  Every one of the 28 bytes is
+# accounted for.
+
+record = "WND_PRM.PRM"
+title  = "Windows"
+region = "MAIN/MENU.bin"
+stride = 28
+header = 4
+float_block = 0
+live = "reopen"
+live_note = "sub_12E598 copies the row into a parameter block when the window is BUILT, so an edit lands the next time that window opens -- not while it is up."
+
+[[field]]
+off = 0
+type = "u16"
+name = "title_string"
+note = "MMES string index for the title, 0xFFFF for no title (sub_12791C)"
+traced = true
+
+[[field]]
+off = 2
+type = "s16"
+name = "item_group"
+note = "key into WND_ITEM: the loader finds the first row with this key and reads item_count from there. -1 for no items (sub_12791C)"
+traced = true
+
+[[field]]
+off = 4
+type = "u32"
+name = "flags"
+note = "0x0001 x is the centre, 0x0002 x is the right edge, 0x0008 passive (no cursor, no input, no close). 0x10000 is set by the loader, not authored (sub_12791C, sub_128C78)"
+traced = true
+
+[[field]]
+off = 8
+type = "u8"
+name = "style"
+note = "0..10; 0 in 168 rows, 4 in twenty. Style 4 opens its sub-window in place rather than to the side (sub_12791C)"
+traced = true
+
+[[field]]
+off = 9
+type = "u8"
+name = ""
+note = "0 in all 200 rows"
+traced = false
+
+[[field]]
+off = 10
+type = "s16"
+name = "x"
+note = "left edge, or the centre / right edge depending on flags (sub_12791C)"
+traced = true
+
+[[field]]
+off = 12
+type = "s16"
+name = "y"
+note = "top edge (sub_12791C)"
+traced = true
+
+[[field]]
+off = 14
+type = "s16"
+name = "width_override"
+note = "0 = compute from the widest label measured with the real font metrics, plus 20, plus 8 for any item that opens a child (sub_125CD4)"
+traced = true
+
+[[field]]
+off = 16
+type = "s16"
+name = "height_override"
+note = "0 = 24 plus one row per visible item plus one for a title (sub_12791C)"
+traced = true
+
+[[field]]
+off = 18
+type = "u8"
+name = "item_count"
+note = "how many WND_ITEM rows to read from the first one matching item_group (sub_12791C)"
+traced = true
+
+[[field]]
+off = 19
+type = "u8"
+name = "font_size"
+note = "7, 8 or 10 (sub_12791C)"
+traced = true
+
+[[field]]
+off = 20
+type = "s8"
+name = "row_height"
+note = "-1 means font size + 5 (sub_12791C)"
+traced = true
+
+[[field]]
+off = 21
+type = "u8"
+name = ""
+note = "0 in 195 rows, 20 in four, 1 in one"
+traced = false
+
+[[field]]
+off = 22
+type = "s16"
+name = ""
+note = "-1 in 199 rows, 45 in one"
+traced = false
+
+[[field]]
+off = 24
+type = "s16"
+name = "bg_row"
+note = "WND_BG row for the frame, -1 for none; drawn only when style is 3 (sub_127198)"
+traced = true
+
+[[field]]
+off = 26
+type = "s16"
+name = ""
+note = "0 in all 200 rows"
+traced = false

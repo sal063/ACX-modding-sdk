@@ -1,0 +1,46 @@
+# GUN_PRM.PRM -- guns.  Reached as 8 * gun_type + base + 4 (sub_1A672C),
+# where gun_type is PL_PARAM +314.
+
+record = "GUN_PRM.PRM"
+title  = "Guns"
+region = "MAIN.bin"
+stride = 8
+header = 4
+float_block = 0
+live = "inplace"
+live_note = "sub_1A672C computes 8 * gun_type + base on demand, so an edit is live immediately."
+
+[[field]]
+off = 0
+type = "u8"
+name = ""
+note = "0 or 1"
+traced = false
+
+[[field]]
+off = 1
+type = "u8"
+name = "power?"
+note = "48,32,24,16,16,16,32,8,72,24 -- the only byte with real spread, so rounds per burst or damage"
+traced = false
+
+[[field]]
+off = 2
+type = "u8"
+name = ""
+note = "0, 1 or 2"
+traced = false
+
+[[field]]
+off = 3
+type = "u8"
+name = ""
+note = "1 on every row"
+traced = false
+
+[[field]]
+off = 4
+type = "f32"
+name = ""
+note = "1.0, or 2.0 on gun 8"
+traced = false

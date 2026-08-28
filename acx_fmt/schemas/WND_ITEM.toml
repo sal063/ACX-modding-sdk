@@ -1,0 +1,59 @@
+# WND_ITEM.PRM -- one row per menu button.
+#
+# 114 of the 744 rows open a window and 630 are leaves, which is the whole
+# story of the format: the navigation graph is in the data and only the leaves
+# need code.  Rows sharing a group key are contiguous and the table is sorted
+# by key -- the loader finds the FIRST row with a key and then reads
+# item_count rows from there, so inserting into the middle of a group shifts
+# every button after it.
+
+record = "WND_ITEM.PRM"
+title  = "Buttons"
+region = "MAIN/MENU.bin"
+stride = 20
+header = 4
+float_block = 0
+live = "inplace"
+live_note = "The window keeps a pointer to its first row (window+0x08) and sub_12C09C writes labels into the loaded table directly, so an edit shows on the next draw."
+
+[[field]]
+off = 0
+type = "u16"
+name = "group"
+note = "which window this row belongs to: matches WND_PRM item_group (sub_12791C)"
+traced = true
+
+[[field]]
+off = 2
+type = "s16"
+name = "opens_window"
+note = "window id to open when X is pressed; -1 makes it a leaf, which sends event kind 2 and sets flags 0x7000000 instead (sub_128EA8)"
+traced = true
+
+[[field]]
+off = 4
+type = "s32"
+name = "label"
+note = "MMES string index, or -1 for 'the code fills this in at runtime' -- which is how the aircraft list writes forty rows through sub_12C09C"
+traced = true
+
+[[field]]
+off = 8
+type = "u32"
+name = "flags"
+note = "0x0004 greyed (cursor skips it, draws dim), 0x0008 hidden (skipped and takes no row). Zero in all 744 shipped rows -- runtime scratch that is still honoured if authored (sub_128EA8)"
+traced = true
+
+[[field]]
+off = 12
+type = "u32"
+name = ""
+note = "runtime scratch; zero in every shipped row"
+traced = false
+
+[[field]]
+off = 16
+type = "u32"
+name = ""
+note = "runtime scratch; zero in every shipped row"
+traced = false

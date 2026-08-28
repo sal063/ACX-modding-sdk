@@ -1,0 +1,130 @@
+# NPCOBJ.OMD -- the global unit catalogue.
+#
+# A mission's OBJ.OMD type table says which units that mission may field; this
+# says what a unit IS.  Because the catalogue is global, a type row copied out
+# of one mission means the same unit in another -- which is the whole basis
+# for moving units between missions.
+#
+# The chain sub_162EF4 walks at mission load:
+#
+#   placement (class, variant)
+#     -> OBJ.OMD section `class`, row `variant`, byte 0
+#     -> NPCOBJ.OMD section `class`, that record, s16 at +0x00
+#     -> NPCOBJ.OMD section 0, that record:  u16 +0x00 -> CONT.PRM name
+#                                            u8  +0x02 -> MODEL.PRM container
+#
+# There is no per-mission model list anywhere on the disc. The placements ARE
+# the list: place a unit and the game loads what it needs.
+
+record = "NPCOBJ.OMD"
+title  = "Unit catalogue"
+kind   = "sections"
+region = "MAIN/MISSION.bin"
+live   = "reopen"
+live_note = "Read when a mission loads."
+
+[[section]]
+index = 0
+name = "unit"
+stride = 12
+note = "the identity record: what a unit is called and what it looks like. Every one of the 329 lands inside CONT.PRM"
+
+[[section.field]]
+off = 0
+type = "u16"
+name = "name"
+note = "index into CONT.PRM, the 354-entry x 32-byte name table -- no offset and no second indirection"
+traced = true
+
+[[section.field]]
+off = 2
+type = "u8"
+name = "model"
+note = "index into MODEL.PRM. >= 40 the name is the container (FLY##, GRD##, SEA##, SPE0#); < 40 a player-class fighter FIG00..FIG39 sharing OTHR%02d with four colour variants; 255 means no model at all -- the invisible objects and the hit boxes around large units"
+traced = true
+
+[[section.field]]
+off = 3
+type = "u8"
+name = ""
+note = "0xFE on the records dumped in docs/formats/OMD.md; not traced"
+traced = false
+
+[[section.field]]
+off = 4
+type = "u16"
+count = 4
+name = "params"
+note = "four small constants; not traced"
+traced = false
+
+# Sections 1..10 are the per-class tables an OBJ.OMD type row points into.
+# The s16 at +0 of each record is the section-0 index, which is the step that
+# turns a mission's local variant number into a global unit.
+
+[[section]]
+index = 1
+name = "class1"
+stride = 72
+
+[[section.field]]
+off = 0
+type = "s16"
+name = "unit"
+note = "index into section 0 -- the step from a mission's local type row to the global unit"
+traced = true
+
+[[section]]
+index = 2
+like = 1
+name = "class2"
+stride = 24
+
+[[section]]
+index = 3
+like = 1
+name = "class3"
+stride = 44
+
+[[section]]
+index = 4
+like = 1
+name = "class4"
+stride = 56
+
+[[section]]
+index = 5
+like = 1
+name = "class5"
+stride = 48
+note = "every class-5 record names a ship"
+
+[[section]]
+index = 6
+like = 1
+name = "class6"
+stride = 48
+
+[[section]]
+index = 7
+like = 1
+name = "class7"
+stride = 32
+
+[[section]]
+index = 8
+like = 1
+name = "class8"
+stride = 32
+
+[[section]]
+index = 9
+like = 1
+name = "class9"
+stride = 28
+
+[[section]]
+index = 10
+like = 1
+name = "class10"
+stride = 96

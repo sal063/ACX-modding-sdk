@@ -1,0 +1,33 @@
+# MMES_xx.PRM -- every menu label, as plain ASCII.
+#
+# 1,243 NUL-padded 32-byte strings.  No glyph-index indirection: that is .MES,
+# used for subtitles and briefing text, not for menus.  Twelve of the 1,243
+# slots are empty and free for the taking.
+#
+# sub_1201C8(index) is the whole string system:
+#     static const u16 rid[7] = { 94, 85, 93, 95, 96, 91, 92 };  /* JP EN IT KR SP FR GE */
+#     return Res_GetById(rid[language]) + 4 + 32 * index;
+#
+# It recomputes that on every label draw, which is why an edit here appears on
+# screen immediately.  One language region is loaded at a time, so the schema
+# names all seven and the editor takes whichever it finds.
+
+record  = "MMES_EN.PRM"
+aliases = ["MMES_JP.PRM", "MMES_IT.PRM", "MMES_KR.PRM", "MMES_SP.PRM",
+           "MMES_FR.PRM", "MMES_GE.PRM"]
+title   = "Labels"
+stride  = 32
+header  = 4
+float_block = 0
+live = "inplace"
+live_note = "sub_1201C8 recomputes base + 4 + 32*index on every label draw, so an edit is on screen the moment you make it."
+
+[[field]]
+off = 0
+type = "str"
+len = 32
+name = "text"
+note = "the label, NUL-padded to 32 bytes (sub_1201C8)"
+traced = true
+
+list_view = true

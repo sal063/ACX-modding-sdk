@@ -1,0 +1,29 @@
+# WND_BG.PRM -- the .CSD frame drawn behind a window.
+#
+# sub_127198 builds "%s.csd" from the name, looks that up by name, and draws
+# sprite [+0x0A] at the window's position -- but only when the window's style
+# is 3.  Seven of the 200 windows name a frame.
+
+record = "WND_BG.PRM"
+title  = "Frames"
+region = "MAIN/MENU.bin"
+stride = 12
+header = 4
+float_block = 0
+live = "inplace"
+live_note = "sub_127198 reads the row when it draws a style-3 window, so an edit shows on the next draw."
+
+[[field]]
+off = 0
+type = "str"
+len = 10
+name = "csd_name"
+note = "base name of a .CSD, NUL-padded; sub_127198 appends '.csd' and resolves it by name"
+traced = true
+
+[[field]]
+off = 10
+type = "s16"
+name = "sprite"
+note = "which sprite of that .CSD to draw (sub_127198)"
+traced = true

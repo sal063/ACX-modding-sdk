@@ -1,0 +1,115 @@
+# TGT.PMT -- a mission's fixed targets: the things you are told to destroy.
+#
+# A placement's `target` byte (OBJ.OMD section 0, +32) is an index into this
+# file's first section.  sub_15AE18 routes a class-8 placement to
+# sub_914A8((char)placement[32], ...), and sub_914A8 bounds-checks that index
+# against the u16 at +4 before spawning anything -- so the count really is the
+# count, and it really is at +4.
+#
+# The base pointer comes from sub_7F2E0(), which returns dword_28A670, which
+# the scene loader sets with sub_1BF5A0(container, "TGT.PMT").
+# (docs/formats/PMT.md says no function reading a PMT was found. This is it.)
+#
+# What sub_914A8 does with a target, beyond the bounds check:
+#   * spawns it as object class 43
+#   * loads TGT%03d.ANM -- a per-target animation named by the index
+#   * gives it 60 hit points
+#   * caches the object in dword_28ABB4[index]
+#
+# Only section 0 is described here. Sections 1..5 are reachable from the
+# header's offsets but nothing was traced that reads them; see PMT.md for what
+# the bytes look like.
+
+record  = "TGT.PMT"
+title   = "Mission targets"
+stride  = 32
+header  = 32          # section 0 starts at +0x20
+count_at = 4          # u16, the bound sub_914A8 checks
+count_type = "u16"
+magic = "PMT."
+float_block = 0
+live = "reopen"
+live_note = "Read when the mission loads; sub_914A8 spawns each target from it."
+
+[[field]]
+off = 0
+type = "u16"
+name = "flags"
+note = "0 in every record on the disc"
+traced = false
+
+[[field]]
+off = 2
+type = "u16"
+name = "type"
+note = "19 distinct values across the disc's 400 targets: 1..17 plus 21 and 22, commonest 4 (x72), 7 (x53), 6 (x43), 5 (x41). PMT.md says 6 and 7, which is what one file happens to hold"
+traced = false
+
+[[field]]
+off = 4
+type = "f32"
+name = "x"
+note = "world position, 0.2 m units like every other position in a mission"
+traced = false
+scale = 0.2
+unit = "m"
+
+[[field]]
+off = 8
+type = "f32"
+name = "y"
+note = "altitude"
+traced = false
+scale = 0.2
+unit = "m"
+
+[[field]]
+off = 12
+type = "f32"
+name = "z"
+note = "world position, third component"
+traced = false
+scale = 0.2
+unit = "m"
+
+[[field]]
+off = 16
+type = "f32"
+name = ""
+note = "0 in every record"
+traced = false
+
+[[field]]
+off = 20
+type = "u32"
+name = "list_a"
+note = "a byte offset into section 1, not an index -- the value equals the section-1 offset stored at +0x10 for the first record"
+traced = false
+
+[[field]]
+off = 24
+type = "u32"
+name = "list_b"
+note = "a second offset into section 1, or 0xFFFFFFFF for none"
+traced = false
+
+[[field]]
+off = 28
+type = "u8"
+name = "a"
+note = "1, 2 or 3. PMT.md reads +28 as a u32 that is always 1; across all 400 records the word takes 1, 257, 514 and 771, which is this byte and the next rather than one value"
+traced = false
+
+[[field]]
+off = 29
+type = "u8"
+name = "b"
+note = "0, 1, 2 or 3; equal to `a` except where the word is 1"
+traced = false
+
+[[field]]
+off = 30
+type = "u16"
+name = ""
+note = "0 in every record"
+traced = false
