@@ -165,11 +165,17 @@ class Window(QtWidgets.QMainWindow):
             self.clip_box.clear()
             self.clip_box.addItem("(mixer)", None)
             if self.craft is not None:
+                # A record keeps its name when its contents are replaced, so
+                # an imported clip still reads as `FIG11P00.ANM`. Say which
+                # ones the import rewrote, or it looks like the old aircraft's
+                # animation is still playing.
+                over = getattr(self, "_preview_over", {})
                 for i, cl in enumerate(self.craft.model.clips):
                     self.clip_box.addItem(
                         f"{cl.name}  {cl.frame_count}f  "
                         f"{len(cl.channels)} bones"
-                        + ("  loop" if cl.loops else ""), i)
+                        + ("  loop" if cl.loops else "")
+                        + ("  [imported]" if cl.name.upper() in over else ""), i)
         finally:
             self._loading = False
         self.view.clip = None

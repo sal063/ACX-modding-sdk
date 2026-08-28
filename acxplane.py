@@ -753,6 +753,39 @@ def selftest(game, deep: bool = False) -> int:
                         trans_bad.append(f"FIG{a:02d}->FIG{b:02d} {live}/{n}")
                 except Exception as ex:                        # noqa: BLE001
                     trans_bad.append(f"FIG{a:02d}->FIG{b:02d} {ex}"[:40])
+            # Binding the rules is not the same as the model moving. The
+            # clips carry each aircraft's own record name, so a transplant
+            # offered FIG02P00.ANM for a record called FIG11P00.ANM, matched
+            # nothing, and fell back to the target's clip -- which has no node
+            # for the new bones, so every control surface held a bind pose
+            # while the mixer reported itself fully bound.
+            import numpy as _np
+            still = []
+            for a, b in ((2, 11), (11, 2), (29, 2), (36, 2), (0, 2)):
+                gp = str(Path(td) / f"tx{a}.glb")
+                if not Path(gp).exists():
+                    gltf_out.write_glb(
+                        scene.load_aircraft(ar, a, "P", 0).model, gp)
+                pt = Project(c, REPLACE, b)
+                pt.name = "selftest-pose"
+                pt.art.append(ArtEdit(path=gp, lods=("P",), fit=True))
+                ov, _w = build_mod.preview_records(pt, ar)
+                cr = scene.load_aircraft(
+                    build_mod.PreviewArchive(ar, ov), b, "P", 0)
+                mx = Mixer(cr.model)
+                mx.inputs[1] = 50.0
+                p1 = mx.pose()
+                mx.inputs[1] = 100.0
+                p2 = mx.pose()
+                d = max(float(_np.abs(_np.asarray(x) - _np.asarray(y)).max())
+                        for x, y in zip(p1, p2))
+                if d <= 1e-6:
+                    still.append(f"FIG{a:02d}->FIG{b:02d}")
+            gate("and the control-surface sliders actually move it",
+                 not still,
+                 "5 transplant(s) respond to pitch"
+                 if not still else "frozen: " + ", ".join(still))
+
             gate("a model transplanted onto another aircraft keeps its "
                  "control surfaces",
                  not trans_bad,

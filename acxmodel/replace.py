@@ -300,12 +300,37 @@ def _clip_for(record: str, clips, used: set[int], primary: bool = False):
         if nm == stem or c.name.upper() == record.upper():
             used.add(i)
             return c
+
+    # Then by role. A clip exported from one aircraft carries that aircraft's
+    # record name, so transplanting FIG02's model onto FIG11 offers
+    # `FIG02P00.ANM` for a record called `FIG11P00.ANM`. They are the same clip
+    # of the same level of detail, and refusing the match leaves the control
+    # surfaces holding a bind pose while the old aircraft's clip, which has no
+    # node for them, is retargeted over the top.
+    want = _clip_role(stem)
+    if want:
+        for i, c in enumerate(clips):
+            if i in used:
+                continue
+            if _clip_role(c.name.upper().rpartition(".")[0]) == want:
+                used.add(i)
+                return c
+
     if primary:
         for i, c in enumerate(clips):
             if i not in used and not c.round_trip:
                 used.add(i)
                 return c
     return None
+
+
+def _clip_role(stem: str) -> str:
+    """`FIG02P00` -> `P00`: which level of detail, and which of its clips.
+
+    What identifies a clip independently of the aircraft it came from.
+    """
+    m = re.match(r"^FIG\d\d(.+)$", (stem or "").upper())
+    return m.group(1) if m else ""
 
 
 def apply_renames(names, renames):

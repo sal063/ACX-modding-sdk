@@ -439,7 +439,20 @@ order it was authored against. A model imported anywhere brings its own control
 surfaces, and the importer rebuilds the node ids against whatever skeleton is
 written.
 
-Sixty random cross-aircraft transplants keep every control-surface rule bound.
+Clips are matched by **role** rather than by name for the same reason. A clip
+exported from FIG02 is called `FIG02P00.ANM`, and the record it has to fill on
+FIG11 is `FIG11P00.ANM`; matching on the name found nothing, so the target's own
+clip was retargeted instead — and it has no node for the new bones, so every
+control surface held a bind pose while the mixer reported itself fully bound.
+`P00` is the same clip of the same level of detail whichever aircraft it came
+from.
+
+Sixty random cross-aircraft transplants keep every control-surface rule bound,
+and the sliders move the model in all of them.
+
+The clip list marks which clips an import replaced. A record keeps its name
+when its contents change, so an imported animation still reads as
+`FIG11P00.ANM` and would otherwise look like the old aircraft's.
 
 Names are also matched by meaning rather than by spelling, so a rig exported
 through Blender, Mixamo or by hand — `Armature|ELVL`, `mixamorig:ELVL`,
