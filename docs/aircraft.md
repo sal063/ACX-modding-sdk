@@ -399,6 +399,25 @@ the skeleton stays the aircraft's own, its clips are retargeted rather than
 replaced; when it does not, they are rebuilt against the new one and the mixer
 is renumbered.
 
+A glTF does not have to carry a skin for its animation to arrive. Exports of a
+mesh with object-level animation, or of a rig without its armature, have no
+`skins` array, and the importer then reads the animation against the donor's
+own bone table by matching node names. The build says so:
+
+```
+! wing.glb: no skin in the file, so its animation was read against FIG02's bones by name
+```
+
+An animation that still matches nothing is reported rather than dropped
+quietly, since a missing clip otherwise looks like the importer not having read
+the file at all.
+
+**Export.** `export this aircraft as glTF` writes what is on screen, clips
+included, in whichever container the filename asks for: `.glb` is
+self-contained, `.gltf` writes a sidecar `.bin`. Round-tripping an aircraft
+through it is the strongest check the pipeline has — FIG02P comes back with its
+13 bones, 18 mount points and all four clips.
+
 ---
 
 ## What comes out

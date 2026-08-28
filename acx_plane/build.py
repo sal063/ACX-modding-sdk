@@ -261,6 +261,24 @@ def _add_art(out: Output, ar, project, art, want_texture: bool = True) -> None:
     donor_rec = f"FIG{src:02d}{art.lods[0]}.PMD"
     donor = pmd_mod.parse(ar.get(donor_rec), donor_rec)
     imported = gltf_import.load(art.path, donor, scale=art.scale, fit=art.fit)
+
+    # An animation that does not arrive is the failure that reads as "the
+    # importer ignored my file", so it is always reported.
+    info = imported[2] if isinstance(imported, tuple) and len(imported) > 2 else {}
+    name = Path(art.path).name
+    if info.get("clips_on_donor_skeleton"):
+        out.warnings.append(
+            f"{name}: no skin in the file, so its animation was read against "
+            f"FIG{src:02d}'s bones by name")
+    if info.get("animations_dropped"):
+        out.warnings.append(
+            f"{name}: {info['animations_dropped']} animation(s) dropped -- "
+            f"nothing they animate matches a bone of FIG{src:02d}")
+    if info.get("unmatched_bones"):
+        out.warnings.append(
+            f"{name}: {len(info['unmatched_bones'])} joint(s) FIG{src:02d} "
+            f"does not have: {', '.join(info['unmatched_bones'][:4])}")
+
     plan = replace_mod.plan(ar, src, imported,
                             lods="".join(art.lods),
                             skeleton=art.skeleton,

@@ -930,16 +930,32 @@ class Window(QtWidgets.QMainWindow):
         self._refresh_build()
 
     def _export_gltf(self) -> None:
+        """The model as it is on screen, clips included.
+
+        The writer has one entry point per container, so the extension picks
+        it: .glb is self-contained, .gltf writes a sidecar .bin, and the
+        embedded form inlines the buffer as a data URI."""
         if self.craft is None:
             return
+        row = (self.project.art_source if self.project.mode == NEW_SLOT
+               else self.project.fig)
         path, _ = QtWidgets.QFileDialog.getSaveFileName(
-            self, "export glTF", f"FIG{self.project.fig:02d}{self.lod}.glb",
-            "glTF binary (*.glb)")
+            self, "export glTF", f"FIG{row:02d}{self.lod}.glb",
+            "glTF binary (*.glb);;glTF + .bin (*.gltf)")
         if not path:
             return
         from acxmodel.export import gltf as gltf_out
-        gltf_out.write(self.craft.model, path)
-        self.status.setText(f"wrote {path}")
+        writer = (gltf_out.write_gltf if path.lower().endswith(".gltf")
+                  else gltf_out.write_glb)
+        try:
+            writer(self.craft.model, path)
+        except Exception as e:                                  # noqa: BLE001
+            self.status.setText(f"export failed: {e}")
+            return
+        m = self.craft.model
+        self.status.setText(
+            f"wrote {path}  --  {m.triangle_count()} triangles, "
+            f"{len(m.bones)} bones, {len(m.clips)} clip(s)")
 
     def _export_skin(self) -> None:
         if self.craft is None or self.craft.model.texture is None:

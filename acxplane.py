@@ -605,6 +605,7 @@ def selftest(game, deep: bool = False) -> int:
     import tempfile
     from acxmodel import anm as anm_mod, pdw as pdw_mod, pmd as pmd_mod
     from acxmodel.export import gltf as gltf_out
+    from acxmodel import gltf_import
     with tempfile.TemporaryDirectory() as td:
         glb = str(Path(td) / "roundtrip.glb")
         png = str(Path(td) / "skin.png")
@@ -650,6 +651,58 @@ def selftest(game, deep: bool = False) -> int:
                  not broken and kinds["PMD"] and kinds["ANM"] and kinds["PDW"],
                  ", ".join(f"{k} x{v}" for k, v in kinds.items() if v)
                  or "; ".join(broken[:2]))
+            # Export is the other half of the loop, and the button called a
+            # function that does not exist. Both writers, both containers.
+            exported = []
+            for ext, writer in ((".glb", gltf_out.write_glb),
+                                (".gltf", gltf_out.write_gltf)):
+                q = str(Path(td) / ("export" + ext))
+                try:
+                    writer(src.model, q)
+                    exported.append(Path(q).exists() and
+                                    Path(q).stat().st_size > 0)
+                except Exception:                              # noqa: BLE001
+                    exported.append(False)
+            gate("a model exports to both glTF containers",
+                 all(exported) and len(exported) == 2,
+                 ".glb and .gltf")
+
+            # An import with animations but no skin used to lose every one of
+            # them without a word, which reads as the importer ignoring the
+            # file. The donor's bones stand in when the node names match.
+            import json as _json, struct as _struct
+            raw = Path(glb).read_bytes()
+            jn = _struct.unpack_from("<I", raw, 12)[0]
+            gdoc = _json.loads(raw[20:20 + jn])
+            gbin = raw[20 + jn:]
+            gdoc.pop("skins", None)
+            for _nd in gdoc.get("nodes", []):
+                _nd.pop("skin", None)
+            gjs = _json.dumps(gdoc).encode()
+            gjs += b" " * (-len(gjs) % 4)
+            noskin = (b"glTF" + _struct.pack("<II", 2, 20 + len(gjs) + len(gbin))
+                      + _struct.pack("<I", len(gjs)) + b"JSON" + gjs + gbin)
+            nsp = str(Path(td) / "noskin.glb")
+            Path(nsp).write_bytes(noskin)
+
+            from acxmodel import pmd as _pmd
+            _donor = _pmd.parse(ar.get("FIG02P.PMD"), "FIG02P.PMD")
+            _m, _t, _info = gltf_import.load(nsp, _donor, fit=True)
+            gate("a glTF with animations but no skin keeps them",
+                 len(_info["clips"]) == len(gdoc.get("animations", []))
+                 and _info["clips_on_donor_skeleton"],
+                 f"{len(_info['clips'])} clip(s) read against the donor's bones")
+
+            pn = Project(c, REPLACE, 2)
+            pn.name = "selftest-noskin"
+            pn.art.append(ArtEdit(path=nsp, fit=True))
+            an = build_mod.build(pn, ar)
+            gate("and they reach the build as .ANM records",
+                 any(r.endswith(".ANM") for r in an.assets)
+                 and any("no skin in the file" in w for w in an.warnings),
+                 f"{sum(1 for r in an.assets if r.endswith('.ANM'))} .ANM, "
+                 f"reported in the build summary")
+
             # A new slot's art must land on the new row. It used to be
             # written to the donor's records, so the imported model replaced
             # the aircraft it was borrowed from and the new slot kept its
