@@ -41,10 +41,12 @@ import numpy as np
 
 from . import pmd as pmd_mod
 
-VTYPE_FOR_WEIGHTS = {1: 0x03A3, 2: 0x43A3, 3: 0x83A3, 4: 0xC3A3}
+VTYPE_FOR_WEIGHTS = {1: 0x0003A3, 2: 0x0043A3, 3: 0x0083A3, 4: 0x00C3A3,
+                     5: 0x0103A3, 6: 0x0143A3, 7: 0x0183A3, 8: 0x01C3A3}
 STRIDE = 28
 MAX_BONES = 40                      # FIG34G.PMD, the largest on the disc
-MAX_BONES_PER_BATCH = max(VTYPE_FOR_WEIGHTS)
+MAX_BONES_PER_BATCH = 4
+MAX_BONES_PER_BATCH_CEILING = max(VTYPE_FOR_WEIGHTS)
 MAX_TRIS_PER_GROUP = 21845          # PRIM's count field is 16 bits: 3k <= 65535
 
 
@@ -160,27 +162,34 @@ def meshes_from(model) -> list[dict]:
             for sm in model.meshes]
 
 
+def _vertex_format(nweight):
+    return pmd_mod.VertexFormat(VTYPE_FOR_WEIGHTS[nweight])
+
+
 def _encode_vertices(positions, normals, uvs, weights, nweight):
     """The 0x?3A3 vertex: u8 weights, f32 uv, s8 normal, f32 position."""
+    fmt = _vertex_format(nweight)
+    at = {f[0]: f[1] for f in fmt.fields}
     n = len(positions)
-    buf = np.zeros((n, STRIDE), np.uint8)
+    buf = np.zeros((n, fmt.stride), np.uint8)
 
     w = np.clip(np.rint(weights[:, :nweight] * 128.0), 0, 255).astype(np.uint8)
-    buf[:, :nweight] = w
+    buf[:, at["weight"]:at["weight"] + nweight] = w
 
     uv = np.ascontiguousarray(uvs.astype("<f4"))
-    buf[:, 4:12] = uv.view(np.uint8).reshape(n, 8)
+    buf[:, at["uv"]:at["uv"] + 8] = uv.view(np.uint8).reshape(n, 8)
 
     nrm = np.clip(np.rint(normals * 127.0), -128, 127).astype(np.int8)
-    buf[:, 12:15] = nrm.view(np.uint8).reshape(n, 3)
+    buf[:, at["normal"]:at["normal"] + 3] = nrm.view(np.uint8).reshape(n, 3)
 
     pos = np.ascontiguousarray(positions.astype("<f4"))
-    buf[:, 16:28] = pos.view(np.uint8).reshape(n, 12)
+    buf[:, at["position"]:at["position"] + 12] = pos.view(np.uint8).reshape(n, 12)
     return buf.tobytes()
 
 
 def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
-          sphere=None, flags=None, joint_names=None, warnings=None) -> bytes:
+          sphere=None, flags=None, joint_names=None, warnings=None,
+          max_bones_per_batch=MAX_BONES_PER_BATCH) -> bytes:
     """Assemble a `.PMD`.
 
     `donor` supplies the skeleton (bone table + matrix palette) and, unless
@@ -210,6 +219,9 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
     nbones = len(skeleton)
     if not 1 <= nbones <= MAX_BONES:
         raise BuildError(f"bone count {nbones} is outside 1..{MAX_BONES}")
+    if not 1 <= max_bones_per_batch <= MAX_BONES_PER_BATCH_CEILING:
+        raise BuildError(f"max_bones_per_batch {max_bones_per_batch} is outside "
+                         f"1..{MAX_BONES_PER_BATCH_CEILING}")
 
     o_bones = 64
     o_palette = (o_bones + 12 * nbones + 15) & ~15
@@ -245,11 +257,12 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
             continue
         mat = mesh["material"]
 
-        wts, pruned = _fit_triangle_palettes(tris, joints, wts)
+        wts, pruned = _fit_triangle_palettes(tris, joints, wts,
+                                             max_bones_per_batch)
         if pruned and warnings is not None:
             warnings.append(
                 f"{pruned} vertex influence(s) dropped: a triangle weighted to "
-                f"more than {MAX_BONES_PER_BATCH} bones does not fit a batch "
+                f"more than {max_bones_per_batch} bones does not fit a batch "
                 f"palette, so its lightest bones were removed")
 
         # Which bones does each triangle actually use?
@@ -262,7 +275,7 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
                         s.add(int(joints[v, k]))
             tri_bones.append(s or {0})
 
-        for tri_idx, bones in _partition(tri_bones):
+        for tri_idx, bones in _partition(tri_bones, max_bones_per_batch):
             if not bones:
                 bones = [0]
             for b in bones:
@@ -275,7 +288,7 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
 
             # Re-express each vertex's weights in this batch's palette order.
             nweight = 1
-            vw = np.zeros((len(sel), MAX_BONES_PER_BATCH), np.float32)
+            vw = np.zeros((len(sel), max_bones_per_batch), np.float32)
             for row, v in enumerate(sel):
                 for c in range(wts.shape[1]):
                     if wts[v, c] <= 0.0:
@@ -288,7 +301,7 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
             tot = vw.sum(1, keepdims=True)
             np.divide(vw, tot, out=vw, where=tot > 1e-6)
             vw[tot[:, 0] <= 1e-6, 0] = 1.0
-            nweight = min(max(nweight, 1), MAX_BONES_PER_BATCH)
+            nweight = min(max(nweight, 1), max_bones_per_batch)
 
             vertex_block = _encode_vertices(pos[sel], nrm[sel], uvs[sel],
                                             vw, nweight)
@@ -304,7 +317,7 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
             head[0x12] = mat.subimage
             for i in range(8):
                 head[0x13 + i] = bones[i] if i < len(bones) else 0xFF
-            head[0x1B] = STRIDE
+            head[0x1B] = _vertex_format(nweight).stride
             cmd = struct.pack("<2H", 3, k)                  # n = 3, k triangles
             body = bytes(head) + cmd + vertex_block
             body += b"\0" * (-len(body) % 16)
