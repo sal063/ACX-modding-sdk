@@ -44,7 +44,7 @@ from . import pmd as pmd_mod
 VTYPE_FOR_WEIGHTS = {1: 0x03A3, 2: 0x43A3, 3: 0x83A3, 4: 0xC3A3}
 STRIDE = 28
 MAX_BONES = 40                      # FIG34G.PMD, the largest on the disc
-MAX_BONES_PER_BATCH = 8
+MAX_BONES_PER_BATCH = max(VTYPE_FOR_WEIGHTS)
 MAX_TRIS_PER_GROUP = 21845          # PRIM's count field is 16 bits: 3k <= 65535
 
 
@@ -89,6 +89,10 @@ def _partition(tri_bones, max_bones=MAX_BONES_PER_BATCH):
     """
     batches, cur, curset = [], [], set()
     for i, bones in enumerate(tri_bones):
+        if len(bones) > max_bones:
+            raise BuildError(
+                f"triangle {i} is weighted to {len(bones)} bones and a batch "
+                f"palette holds {max_bones}")
         merged = curset | bones
         if cur and (len(merged) > max_bones or len(cur) >= MAX_TRIS_PER_GROUP):
             batches.append((cur, sorted(curset)))
@@ -99,6 +103,48 @@ def _partition(tri_bones, max_bones=MAX_BONES_PER_BATCH):
     if cur:
         batches.append((cur, sorted(curset)))
     return batches
+
+
+def _fit_triangle_palettes(tris, joints, wts, max_bones=MAX_BONES_PER_BATCH):
+    wts = np.array(wts, np.float32)
+    ninf = wts.shape[1]
+    dropped = 0
+    for t in tris:
+        while True:
+            used, live = {}, {}
+            for v in t:
+                n = 0
+                for k in range(ninf):
+                    if wts[v, k] > 0.0:
+                        b = int(joints[v, k])
+                        used[b] = used.get(b, 0.0) + float(wts[v, k])
+                        n += 1
+                live[int(v)] = n
+            if len(used) <= max_bones:
+                break
+            removable = {}
+            for v in t:
+                if live[int(v)] <= 1:
+                    continue
+                for k in range(ninf):
+                    if wts[v, k] > 0.0:
+                        b = int(joints[v, k])
+                        removable[b] = removable.get(b, 0.0) + float(wts[v, k])
+            if not removable:
+                break
+            weakest = min(removable, key=lambda b: (removable[b], b))
+            for v in t:
+                for k in range(ninf):
+                    if live[int(v)] <= 1:
+                        break
+                    if wts[v, k] > 0.0 and int(joints[v, k]) == weakest:
+                        wts[v, k] = 0.0
+                        live[int(v)] -= 1
+                        dropped += 1
+    tot = wts.sum(1, keepdims=True)
+    np.divide(wts, tot, out=wts, where=tot > 1e-6)
+    wts[tot[:, 0] <= 1e-6, 0] = 1.0
+    return wts, dropped
 
 
 def meshes_from(model) -> list[dict]:
@@ -134,7 +180,7 @@ def _encode_vertices(positions, normals, uvs, weights, nweight):
 
 
 def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
-          sphere=None, flags=None, joint_names=None) -> bytes:
+          sphere=None, flags=None, joint_names=None, warnings=None) -> bytes:
     """Assemble a `.PMD`.
 
     `donor` supplies the skeleton (bone table + matrix palette) and, unless
@@ -199,12 +245,19 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
             continue
         mat = mesh["material"]
 
+        wts, pruned = _fit_triangle_palettes(tris, joints, wts)
+        if pruned and warnings is not None:
+            warnings.append(
+                f"{pruned} vertex influence(s) dropped: a triangle weighted to "
+                f"more than {MAX_BONES_PER_BATCH} bones does not fit a batch "
+                f"palette, so its lightest bones were removed")
+
         # Which bones does each triangle actually use?
         tri_bones = []
         for t in tris:
             s = set()
             for v in t:
-                for k in range(4):
+                for k in range(wts.shape[1]):
                     if wts[v, k] > 0.0:
                         s.add(int(joints[v, k]))
             tri_bones.append(s or {0})
@@ -222,9 +275,9 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
 
             # Re-express each vertex's weights in this batch's palette order.
             nweight = 1
-            vw = np.zeros((len(sel), 4), np.float32)
+            vw = np.zeros((len(sel), MAX_BONES_PER_BATCH), np.float32)
             for row, v in enumerate(sel):
-                for c in range(4):
+                for c in range(wts.shape[1]):
                     if wts[v, c] <= 0.0:
                         continue
                     s = slot_of.get(int(joints[v, c]))
@@ -235,7 +288,7 @@ def build(donor: pmd_mod.Pmd, meshes, locators=None, bones=None,
             tot = vw.sum(1, keepdims=True)
             np.divide(vw, tot, out=vw, where=tot > 1e-6)
             vw[tot[:, 0] <= 1e-6, 0] = 1.0
-            nweight = min(max(nweight, 1), 4)
+            nweight = min(max(nweight, 1), MAX_BONES_PER_BATCH)
 
             vertex_block = _encode_vertices(pos[sel], nrm[sel], uvs[sel],
                                             vw, nweight)
