@@ -567,7 +567,8 @@ def plan(archive, fig: int, imported=None, edits: Edits | None = None, *,
             blob = build_pmd.build(src, meshes,
                                    locators=None if stock_locs else locs,
                                    bones=bones if skel_changed else None,
-                                   joint_names=joint_names)
+                                   joint_names=joint_names,
+                                   warnings=p.warnings)
         except build_pmd.BuildError as e:
             raise PlanError(f"{record}: {e}") from None
         what = ", ".join(filter(None, [
